@@ -69,10 +69,70 @@
 
 ## 8. 바이브 코딩 프롬프트
 ### Step 1 — 프로필 요약 API
+
+#### Step 1 범위 (11/29 정재준 정리)
+`GET /api/v1/me/profile-summary/` 🔒 하나로 프로필 화면(Step 2)에 필요한 계산값을 한 번에 돌려준다. **모두 조회할 때 계산하고 저장하지 않는다** (ERD 원칙 ⑤). `models.py`·migration 은 바꾸지 않는다 (있는 표를 읽기만 함).
+
+| 묶음 | 내용 (FR) | 계산 | 가져다 쓸 것 |
+|---|---|---|---|
+| a | 좋아요 수 · 남긴 평점 수 · 나의 평균 평점 (FR1) | `content_like` 개수, `rating` 개수·평균(소수 1자리, 없으면 `null`) | **`rating.summary(member)` 그대로** (5-1 정준교) |
+| b | 최근 남긴 평점 3개 (FR4) | 최근 평가순(수정한 것도 최근) 3개 | **`rating.my_ratings(member, {})` 1쪽**(한 쪽 3개) + `_my_rating_payload` 모양 그대로 — 5-1 나의 평점 목록과 같은 모양 |
+| c-1 | 장르 비율 상위 3개 (FR3) | 아래 "장르 비율" | 새로 |
+| c-2 | 주로 찾는 시청 상황 (FR3) | 아래 "주로 찾는 시청 상황" | 새로 |
+| d | 내 평균 vs 같은 작품의 내 연령대 평균 (FR5) | 아래 "또래 비교" | 새로 |
+| e | 가입일 (FR7) | `member.date_joined` | 새로 |
+
+**좋아요(5-2) 연결 방법:** 따로 임시 값을 넣지 않고 처음부터 `content_like` 표를 읽는다. 지금은 아무도 좋아요를 저장할 수 없어 `like_count` 0, 장르 비율에서 좋아요 몫 0 → **5-2 가 좋아요 저장을 만들면 이 API는 고치지 않아도 숫자가 바로 바뀐다.** 테스트에서는 `ContentLike` 행을 직접 넣어 확인한다.
+
+**이번 Step 1 에서 빼는 것:** FR2 최근 좋아요 4개(5-2 후 `recent_likes` 칸 추가), FR3 취향 키워드(#힐링 — 단어 표를 팀이 정한 뒤), FR6 세대별 평점 미리보기(선택), FR1 한 줄 소개(D8 결정 후)
+
+#### 계산 규칙
+- **장르 비율 (c-1)**
+  - 대상 작품 = 내가 좋아요한 작품 ∪ 내가 **4.0점 이상** 준 작품 (같은 작품은 한 번만)
+  - 대상 작품들의 장르를 모두 세서, 장르별 개수 ÷ 전체 장르 개수 × 100 → 반올림 정수 %, 많은 순 상위 3개 (같으면 장르 이름순)
+  - 대상 작품이 없으면 **설문 선호 장르**(`genre_preference` like)로 똑같이 나눔 (예: 3개 고름 → 33·33·33). 그것도 없으면 빈 목록
+  - `basis`: `"activity"`(좋아요·평점 기준) / `"survey"`(선호 장르 기준) / `"none"` — 화면에서 "설문 기준이에요" 안내용
+- **주로 찾는 시청 상황 (c-2)**
+  - 내가 [바로 보기]를 누른 작품(`watch_history` source=`direct`) 중, 나에게 **상황(tpo)이 있는 추천**(`recommendation`)으로 받은 적 있는 작품만
+  - 그 추천의 상황 이름별로 세서 가장 많은 것 1개 (같으면 더 최근에 누른 것). 없으면 `null`
+- **또래 비교 (d)**
+  - 내 연령대 = 지금 `member.age_group`. 비어 있으면("응답 안 함") `peer` 전체를 `null` → 화면에서 영역 숨김 (PRD 5. 규칙)
+  - 내가 평가한 작품마다: 같은 작품을 **평가 당시 내 연령대였던 다른 회원**(`rating.age_group_at_rating` = 내 연령대, **나 제외**)의 평균. 그런 평가가 없는 작품은 뺀다
+  - 결과 = 비교된 작품들의 (내 점수 − 그 작품 또래 평균) 의 평균, 소수 1자리. 내 평균·또래 평균도 같은 작품들로 계산
+  - 비교된 작품이 0개면 `difference`·평균 `null`, `compared_count` 0 → 화면에 "아직 비교할 평점이 없어요"
+- **가입일 (e)**: 날짜만 돌려주고, "2026년 11월부터 함께하고 있어요" 문장은 화면에서 만든다
+
+#### 응답 예시
+```json
+{
+  "stats": { "like_count": 0, "rating_count": 5, "rating_average": 3.8 },
+  "recent_ratings": [ /* 5-1 GET /me/ratings/ 의 results 한 줄과 같은 모양, 최대 3개 */ ],
+  "taste": {
+    "basis": "activity",
+    "genres": [ { "name": "로맨스", "percent": 40 }, { "name": "드라마", "percent": 30 }, { "name": "코미디", "percent": 20 } ],
+    "main_situation": "혼자 보는 밤"
+  },
+  "peer": {
+    "age_group": "20s", "age_group_label": "20대",
+    "my_average": 4.1, "peer_average": 3.8, "difference": 0.3, "compared_count": 4
+  },
+  "joined_at": "2026-11-10"
+}
 ```
-docs/prd/8-1_profile_taste.md 의 '계산 방법' 표대로 GET /api/v1/me/profile-summary/ 를 만들어 줘.
-모든 값은 저장하지 말고 조회할 때 계산해. 평점·좋아요가 없을 때도 오류 없이 빈 값으로 돌려줘.
-tests.py 에 '활동 없는 회원', '또래 비교 계산' 테스트를 추가해 줘.
+- `peer` 는 연령대 "응답 안 함"이면 `null`
+- 활동 없는 회원: `stats` 0·0·`null`, `recent_ratings` `[]`, `taste.genres` 설문 기준 또는 `[]`, `main_situation` `null`, `peer.compared_count` 0 — **오류(500) 없이 200**
+
+#### 코드 위치
+- 계산: `backend/core/profile.py` 새 파일 (6-1 `ranking.py`, 5-1 `rating.py` 와 같은 방식)
+- 주소: `views.py` `profile_summary` + `urls.py` `me/profile-summary/` 한 줄
+- 테스트 (`tests.py`): ① 활동 없는 회원 → 200·빈 값 ② 또래 비교 계산(다른 20대 평점 직접 넣고 차이 확인, 나 제외·다른 연령대 제외) ③ 연령대 응답 안 함 → `peer` null ④ 장르 비율(4.0 미만 평점 제외, 좋아요 행 넣으면 반영) + 활동 없으면 선호 장르 기준 ⑤ 주로 찾는 시청 상황(추천 없이 바로 보기만 한 작품은 제외) ⑥ 로그인 안 하면 401
+
+#### 프롬프트
+```
+docs/prd/8-1_profile_taste.md 의 'Step 1 범위'·'계산 규칙'·'응답 예시' 대로 GET /api/v1/me/profile-summary/ 를 만들어 줘.
+계산은 backend/core/profile.py 에 두고, a 는 rating.summary(), b 는 rating.my_ratings() 1쪽과 5-1 응답 모양을 그대로 써.
+좋아요는 content_like 표를 그대로 읽어서 5-2 가 저장을 만들면 바로 반영되게 해. 모든 값은 저장하지 말고 조회할 때 계산해.
+models.py 는 바꾸지 마. tests.py 에 '코드 위치'의 테스트 ①~⑥ 을 추가해 줘.
 ```
 ### Step 2 — 프로필 화면
 ```
