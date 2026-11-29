@@ -1539,3 +1539,60 @@ class RatingTests(APITestCase):
         r = self.client.get(f"/api/v1/contents/{self.c[9].id}/rating-result/").data["ranking"]
         self.assertIsNone(r["current_rank"])  # 화면: "아직 TOP 100 밖이에요"
         self.assertEqual(r["neighbors"], [])
+
+
+
+class ProfileSummaryTests(APITestCase):
+    """8-1 Step 1 1단계 — GET /api/v1/me/profile-summary/ (stats · recent_ratings · joined_at)"""
+
+    URL = "/api/v1/me/profile-summary/"
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.member = Member.objects.create_user("p@x.kr", "프로필", "viewfit123!", age_group="20s", job="student")
+        cls.c = [Content.objects.create(title=f"프로필작품{i}", content_type="movie", tmdb_id=900 + i) for i in range(5)]
+
+    def setUp(self):
+        self.client.force_authenticate(self.member)
+
+    def test_no_activity_member_gets_empty_values(self):
+        """① 활동 없는 회원 → 오류 없이 200, 0 · null · 빈 목록"""
+        from django.utils import timezone
+
+        res = self.client.get(self.URL)
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(res.data["stats"], {"like_count": 0, "rating_count": 0, "rating_average": None})
+        self.assertEqual(res.data["recent_ratings"], [])
+        self.assertEqual(res.data["taste"], {"basis": "none", "genres": [], "main_situation": None})  # 2단계 전
+        self.assertEqual(
+            res.data["peer"],
+            {"age_group": "20s", "age_group_label": "20대", "my_average": None, "peer_average": None, "difference": None, "compared_count": 0},
+        )  # 3단계 전
+        self.assertEqual(res.data["joined_at"], timezone.localdate().isoformat())
+
+        nobody = Member.objects.create_user("np@x.kr", "무응답", "viewfit123!")  # 연령대 '응답 안 함'
+        self.client.force_authenticate(nobody)
+        self.assertIsNone(self.client.get(self.URL).data["peer"])  # 화면에서 또래 비교 영역 숨김
+
+    def test_login_required(self):
+        """⑥ 로그인 안 하면 401"""
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get(self.URL).status_code, 401)
+
+    def test_stats_and_recent_three_ratings(self):
+        """평점 4개 → 최근 3개만, 모양은 5-1 나의 평점과 같음 / 좋아요는 content_like 표 그대로 (5-2 후 자동 반영)"""
+        from .models import ContentLike
+
+        for content, score in zip(self.c[:4], ["5.0", "4.0", "3.5", "2.5"]):
+            Rating.objects.create(member=self.member, content=content, score=Decimal(score))
+        ContentLike.objects.create(member=self.member, content=self.c[4])
+        other = Member.objects.create_user("o@x.kr", "남", "viewfit123!", age_group="20s")
+        Rating.objects.create(member=other, content=self.c[4], score=Decimal("1.0"))  # 다른 회원 평점은 안 셈
+
+        res = self.client.get(self.URL)
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(res.data["stats"], {"like_count": 1, "rating_count": 4, "rating_average": 3.8})  # 15.0 / 4 = 3.75
+        recent = res.data["recent_ratings"]
+        self.assertEqual([r["content_id"] for r in recent], [self.c[3].id, self.c[2].id, self.c[1].id])  # 최근 평가순 3개
+        self.assertEqual(recent, self.client.get("/api/v1/me/ratings/").data["results"])  # 5-1 첫 쪽과 똑같은 모양·순서
+        self.assertEqual(recent[0]["movie"]["title"], "프로필작품3")

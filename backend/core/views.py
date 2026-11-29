@@ -40,6 +40,7 @@ API 목록 (주소 앞에 /api/v1 이 붙음)
   POST /auth/logout/           로그아웃 (토큰 삭제)            * 로그인 필요
   GET  /me/                    내 정보 + 설문 결과              * 로그인 필요
   PUT  /me/survey/             취향 설문 저장 (+ 기억에 남는 작품)  * 로그인 필요
+  GET  /me/profile-summary/    8-1 프로필 요약 (좋아요·평점 수·평균, 최근 평점 3개, 가입일 …)  * 로그인 필요
 
 로그인이 필요한 API 는 요청 헤더에  Authorization: Token <토큰>  을 붙입니다.
 """
@@ -54,7 +55,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from . import models as m
-from . import feedback, ranking, recommend
+from . import feedback, profile, ranking, recommend
 from . import rating as rating_logic
 from .common import contents_for_cards, filter_contents, page_bounds, paginate, save_rating
 from .curation import ALL_SITUATIONS, situation_label
@@ -341,6 +342,22 @@ def my_ratings(request):
             "results": [_my_rating_payload(r, cards[r.content_id]) for r in rows],
         }
     )
+
+
+# -----------------------------------------------------------------------------
+# 8-1 프로필 요약 (정재준) — 계산은 core/profile.py
+# -----------------------------------------------------------------------------
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def profile_summary(request):
+    """프로필 화면 계산값 한 번에 — stats · recent_ratings(5-1 나의 평점과 같은 모양) · taste · peer · joined_at"""
+    data = profile.profile_summary(request.user)
+    rows = data["recent_ratings"]
+    cards = rating_logic.cards_by_id([r.content_id for r in rows])
+    data["recent_ratings"] = [_my_rating_payload(r, cards[r.content_id]) for r in rows]
+    return Response(data)
 
 
 # -----------------------------------------------------------------------------

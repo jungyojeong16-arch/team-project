@@ -27,4 +27,5 @@ urlpatterns = [
     path("auth/logout/", views.logout, name="logout"),
     path("me/", views.me, name="me"),
     path("me/survey/", views.save_survey, name="survey"),
+    path("me/profile-summary/", views.profile_summary, name="profile-summary"),  # 8-1
 ]
