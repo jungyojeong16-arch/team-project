@@ -127,13 +127,69 @@
 - 주소: `views.py` `profile_summary` + `urls.py` `me/profile-summary/` 한 줄
 - 테스트 (`tests.py`): ① 활동 없는 회원 → 200·빈 값 ② 또래 비교 계산(다른 20대 평점 직접 넣고 차이 확인, 나 제외·다른 연령대 제외) ③ 연령대 응답 안 함 → `peer` null ④ 장르 비율(4.0 미만 평점 제외, 좋아요 행 넣으면 반영) + 활동 없으면 선호 장르 기준 ⑤ 주로 찾는 시청 상황(추천 없이 바로 보기만 한 작품은 제외) ⑥ 로그인 안 하면 401
 
-#### 프롬프트
+#### 프롬프트 (3단계로 나눠 보내기)
+쉬운 것(5-1 코드 연결)부터 하나씩 확인하며 간다. 한 단계가 끝나 직접 확인까지 마치면 다음 단계를 보낸다.
+
+**결과 직접 보는 방법 (세 단계 공통)**: 서버 두 개를 켜고 http://localhost:3000 에 로그인 → F12 → Console 에 아래 한 줄 (처음 붙여 넣을 때 경고가 뜨면 `allow pasting` 입력 후 다시) → 결과의 ▶ 를 펼쳐 칸별 값 확인
+```js
+fetch("http://127.0.0.1:8000/api/v1/me/profile-summary/", { headers: { Authorization: "Token " + JSON.parse(localStorage.getItem("viewfit.token")) } }).then(r => r.json()).then(console.log)
 ```
-docs/prd/8-1_profile_taste.md 의 'Step 1 범위'·'계산 규칙'·'응답 예시' 대로 GET /api/v1/me/profile-summary/ 를 만들어 줘.
-계산은 backend/core/profile.py 에 두고, a 는 rating.summary(), b 는 rating.my_ratings() 1쪽과 5-1 응답 모양을 그대로 써.
-좋아요는 content_like 표를 그대로 읽어서 5-2 가 저장을 만들면 바로 반영되게 해. 모든 값은 저장하지 말고 조회할 때 계산해.
-models.py 는 바꾸지 마. tests.py 에 '코드 위치'의 테스트 ①~⑥ 을 추가해 줘.
+
+##### 1단계 — API 뼈대 + a(숫자 3개)·b(최근 평점 3개)·e(가입일)
 ```
+docs/prd/8-1_profile_taste.md 의 Step 1 '1단계'를 해 줘.
+backend/core/profile.py 를 새로 만들고 GET /api/v1/me/profile-summary/ (로그인 필요)를 연결해 줘.
+이번 단계는 stats(a), recent_ratings(b), joined_at(e) 만 채우고, taste 와 peer 는 응답 예시 모양 그대로 빈 값으로 둬
+(taste: basis "none"·genres []·main_situation null / peer: 연령대 없으면 null, 있으면 값 null·compared_count 0).
+a 는 rating.summary(), b 는 rating.my_ratings() 1쪽과 5-1 의 _my_rating_payload 모양을 그대로 써. 새로 계산하지 마.
+좋아요는 content_like 표를 그대로 읽어. models.py 는 바꾸지 마.
+tests.py 에 ① 활동 없는 회원 → 200·0·null·빈 목록, ⑥ 로그인 안 하면 401, 그리고 평점 4개 넣으면 recent_ratings 가 최근 3개인지 테스트를 추가해 줘.
+끝나면 python manage.py test core 결과를 보여 주고 커밋해 줘(push 는 하지 마).
+```
+직접 확인
+- [ ] `python manage.py test core` 마지막 줄 `OK`
+- [ ] `rating_count`·`rating_average` = http://localhost:3000/me/ratings 위 숫자
+- [ ] `recent_ratings` 3개 = 나의 평점 첫 쪽 3개 (평점이 없으면 2~4개 먼저 남기기)
+- [ ] `like_count` 0 (5-2 전이라 맞는 값)
+- [ ] `joined_at` = 관리자 페이지(127.0.0.1:8000/admin) → 회원 → 내 계정 가입일
+
+##### 2단계 — c(장르 비율 상위 3개 · 주로 찾는 시청 상황)
+```
+docs/prd/8-1_profile_taste.md 의 Step 1 '2단계'를 해 줘. '계산 규칙'의 장르 비율(c-1)과 주로 찾는 시청 상황(c-2)을 profile.py 에 추가해서 taste 칸을 채워 줘.
+장르 비율: 좋아요한 작품 ∪ 4.0점 이상 준 작품(중복 1번), 장르 개수 비율 반올림 정수 %, 상위 3개(같으면 이름순).
+대상 작품이 없으면 설문 선호 장르로 똑같이 나누고 basis "survey", 그것도 없으면 basis "none"·빈 목록.
+주로 찾는 시청 상황: watch_history direct 작품 중 나에게 상황(tpo)이 있는 추천으로 받은 작품만, 상황 이름 최다값(같으면 최근에 누른 것), 없으면 null.
+tests.py 에 ④ 장르 비율(4.0 미만 제외, ContentLike 행을 직접 넣으면 반영, 활동 없으면 선호 장르 기준) ⑤ 주로 찾는 시청 상황(추천 없이 바로 보기만 한 작품은 제외) 테스트를 추가해 줘.
+끝나면 테스트 결과를 보여 주고 커밋해 줘(push 는 하지 마).
+```
+직접 확인
+- [ ] `python manage.py test core` `OK`
+- [ ] `taste.basis` — 4점 이상 평점이 있으면 `"activity"`, 없으면 `"survey"` 이고 `genres` = 취향 수정(/me/taste)의 선호 장르
+- [ ] 4점 이상 준 작품들의 장르를 상세 팝업에서 세어 상위 3개 %와 대략 맞는지
+- [ ] http://localhost:3000/recommend 에서 상황 탭 하나(예: 혼자 보는 밤)의 작품 [바로 보기] 2번 → 다시 실행하면 `main_situation` 이 그 상황 이름
+
+##### 3단계 — d(또래 비교) + 마무리 기록
+```
+docs/prd/8-1_profile_taste.md 의 Step 1 '3단계'를 해 줘. '계산 규칙'의 또래 비교(d)를 profile.py 에 추가해서 peer 칸을 채워 줘.
+내 연령대는 지금 member.age_group, 비어 있으면 peer 는 null.
+내가 평가한 작품마다 같은 작품을 rating.age_group_at_rating 이 내 연령대인 다른 회원(나 제외)의 평균과 비교하고, 그런 평가가 없는 작품은 빼.
+difference = (내 점수 − 또래 평균)의 평균 소수 1자리, my_average·peer_average 도 비교된 작품들로, compared_count 는 비교된 작품 수.
+tests.py 에 ② 또래 비교 계산(다른 20대 평점 직접 넣고 차이 확인, 나 제외·다른 연령대 제외) ③ 연령대 응답 안 함 → peer null 테스트를 추가해 줘.
+끝나면 전체 테스트를 돌리고, WORKLOG 맨 위 항목(요청: 정재준)·8-1 PRD 상태 줄·docs/prd/README.md 상태표·docs/prompts/8_mypage.md 기록을 갱신해서 커밋해 줘(push 는 하지 마).
+```
+직접 확인
+- [ ] `python manage.py test core` `OK`
+- [ ] `peer.difference` = HeidiSQL 계산 (`<내번호>` 는 관리자 페이지 회원 번호, `'20s'` 는 내 연령대로 바꾸기)
+```sql
+SELECT COUNT(*) AS 비교작품수, ROUND(AVG(r.score - p.avg_score), 1) AS 차이
+FROM rating r
+JOIN (SELECT content_id, AVG(score) AS avg_score FROM rating
+      WHERE age_group_at_rating = '20s' AND member_id <> <내번호>
+      GROUP BY content_id) p ON p.content_id = r.content_id
+WHERE r.member_id = <내번호>;
+```
+- [ ] 취향 수정(/me/taste)에서 연령대 "응답 안 함" 저장 → 다시 실행하면 `peer` 가 `null` (확인 후 원래 연령대로 되돌리기)
+- [ ] 끝나면 6. 완료 기준 "프로필 숫자가 HeidiSQL에서 센 값과 같다" 체크
 ### Step 2 — 프로필 화면
 ```
 app/profile/page.tsx 를 Figma 노드 130:846 "프로필 정보" 와 똑같이 바꿔 줘.
