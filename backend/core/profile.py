@@ -6,18 +6,21 @@
 
   genre_ratio(member)        장르 비율 상위 3개 (c-1) — 좋아요 ∪ 4.0점 이상 작품, 없으면 설문 선호 장르
   main_situation(member)     주로 찾는 시청 상황 (c-2) — [바로 보기]를 누른 추천 작품의 상황 최다값
+  peer(member)               또래 비교 (d) — 내 평균 vs 같은 작품의 내 연령대(평가 당시, 나 제외) 평균
 
 진행 (PRD Step 1 의 3단계):
   1단계 ✅ stats(a) · recent_ratings(b) · joined_at(e)
   2단계 ✅ taste — 장르 비율 상위 3개 · 주로 찾는 시청 상황
-  3단계 ⬜ peer — 내 평균 vs 같은 작품의 내 연령대 평균 (지금은 빈 값)
+  3단계 ✅ peer — 내 평균 vs 같은 작품의 내 연령대 평균
+이번 Step 1 에서 뺀 것: FR2 최근 좋아요(5-2 후 recent_likes), 취향 키워드, FR6, 한 줄 소개(D8)
 
 좋아요(5-2)는 따로 임시 값을 두지 않고 content_like 표를 그대로 읽음
 → 5-2 가 좋아요 저장을 만들면 이 파일을 고치지 않아도 숫자가 바로 바뀜 (stats·장르 비율 모두).
 """
 from collections import Counter
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
+from django.db.models import Avg
 from django.utils import timezone
 
 from . import models as m
@@ -103,18 +106,50 @@ def recent_ratings(member):
     return rows[:RECENT_RATING_COUNT]
 
 
-def empty_peer(member):
-    """3단계 전 — 또래 비교 자리. 연령대 '응답 안 함'이면 영역을 숨기도록 null (PRD 5. 규칙)"""
-    if not member.age_group:
+def _round1(value):
+    """소수 1자리 사사오입 (0.25 → 0.3, -0.25 → -0.3) — 파이썬 round() 는 .5 를 짝수 쪽으로 보냄"""
+    return float(Decimal(str(value)).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
+
+
+def peer(member):
+    """또래 비교 (d) — 연령대 '응답 안 함'이면 영역을 숨기도록 None (PRD 5. 규칙)
+
+    내가 평가한 작품마다, 같은 작품을 '평가 당시 내 연령대'였던 다른 회원(나 제외)의 평균과 비교.
+    그런 평가가 없는 작품은 빼고, 비교된 작품들로만 내 평균 · 또래 평균 · 차이(내 점수 − 또래 평균의 평균)를 계산.
+    """
+    age = member.age_group
+    if not age:
         return None
-    return {
-        "age_group": member.age_group,
-        "age_group_label": m.AgeGroup(member.age_group).label,
+    result = {
+        "age_group": age,
+        "age_group_label": m.AgeGroup(age).label,
         "my_average": None,
         "peer_average": None,
         "difference": None,
         "compared_count": 0,
     }
+    mine = dict(m.Rating.objects.filter(member=member).values_list("content_id", "score"))
+    peer_avg = dict(
+        m.Rating.objects.filter(content_id__in=mine, age_group_at_rating=age)
+        .exclude(member=member)
+        .values("content_id")
+        .annotate(avg=Avg("score"))
+        .values_list("content_id", "avg")
+    )
+    compared = [cid for cid in mine if cid in peer_avg]
+    if not compared:
+        return result  # 화면: "아직 비교할 평점이 없어요"
+
+    n = len(compared)
+    my_avg = sum(Decimal(mine[c]) for c in compared) / n
+    peer_avg_all = sum(Decimal(peer_avg[c]) for c in compared) / n
+    result.update(
+        my_average=_round1(my_avg),
+        peer_average=_round1(peer_avg_all),
+        difference=_round1(my_avg - peer_avg_all),  # = (내 점수 − 또래 평균)의 평균 (반올림 전 값으로 계산)
+        compared_count=n,
+    )
+    return result
 
 
 def profile_summary(member):
@@ -123,6 +158,6 @@ def profile_summary(member):
         "stats": rating_logic.summary(member),  # like_count · rating_count · rating_average (5-1 정준교)
         "recent_ratings": recent_ratings(member),
         "taste": taste(member),
-        "peer": empty_peer(member),
+        "peer": peer(member),
         "joined_at": timezone.localtime(member.date_joined).date().isoformat(),
     }

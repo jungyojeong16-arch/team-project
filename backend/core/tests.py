@@ -1679,3 +1679,44 @@ class ProfileSummaryTests(APITestCase):
 
         click(self.c[2], 1)  # 밤 2 · 주말 2 → 같으면 더 최근에 누른 상황
         self.assertEqual(self.client.get(self.URL).data["taste"]["main_situation"], "주말에 함께")
+
+    def test_peer_comparison(self):
+        """② 또래 비교 — 같은 작품의 '평가 당시 20대' 다른 회원 평균과 비교, 나 제외 · 다른 연령대 제외 · 비교 대상 없는 작품 제외"""
+        def rate(member, content, score, age=None):
+            r = Rating(member=member, content=content, score=Decimal(score))
+            if age:
+                r.age_group_at_rating = age  # 평가 당시 연령대를 직접 정함 (없으면 회원 연령대가 자동 복사)
+            r.save()
+
+        p1 = Member.objects.create_user("p1@x.kr", "또래1", "viewfit123!", age_group="20s")
+        p2 = Member.objects.create_user("p2@x.kr", "또래2", "viewfit123!", age_group="20s")
+        grown = Member.objects.create_user("p3@x.kr", "이제30대", "viewfit123!", age_group="30s")
+        older = Member.objects.create_user("p4@x.kr", "30대", "viewfit123!", age_group="30s")
+
+        rate(self.member, self.c[0], "4.5")
+        rate(self.member, self.c[1], "3.0")
+        rate(self.member, self.c[2], "5.0")  # 30대만 평가한 작품 → 비교에서 빠짐
+        rate(p1, self.c[0], "4.0")
+        rate(p2, self.c[0], "3.0")  # 작품0 또래 평균 3.5
+        rate(p1, self.c[1], "4.0")
+        rate(grown, self.c[1], "2.0", age="20s")  # 지금은 30대지만 평가할 때 20대 → 들어감, 작품1 또래 평균 3.0
+        rate(older, self.c[0], "1.0")  # 30대 평가 → 빠짐
+        rate(older, self.c[2], "1.0")
+
+        peer = self.client.get(self.URL).data["peer"]
+        # 작품0: 4.5 − 3.5 = +1.0, 작품1: 3.0 − 3.0 = 0 → 평균 +0.5 / 내 평균 3.75 → 3.8, 또래 평균 3.25 → 3.3 (사사오입)
+        self.assertEqual(
+            peer,
+            {"age_group": "20s", "age_group_label": "20대", "my_average": 3.8, "peer_average": 3.3, "difference": 0.5, "compared_count": 2},
+        )
+
+    def test_peer_hidden_when_no_age(self):
+        """③ 연령대 '응답 안 함'이면 평점이 있어도 peer 는 null (화면에서 영역 숨김)"""
+        nobody = Member.objects.create_user("np2@x.kr", "무응답2", "viewfit123!")
+        Rating.objects.create(member=nobody, content=self.c[0], score=Decimal("4.0"))
+        Rating.objects.create(member=self.member, content=self.c[0], score=Decimal("3.0"))
+        self.client.force_authenticate(nobody)
+        res = self.client.get(self.URL)
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertIsNone(res.data["peer"])
+        self.assertEqual(res.data["stats"]["rating_count"], 1)
