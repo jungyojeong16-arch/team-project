@@ -8,6 +8,11 @@
 > 11/21 이전 항목은 GitHub 커밋 기록으로 정리했습니다. 커밋에 요청한 사람이 적혀 있지 않은 것은 "요청: 기록 없음"으로 두었습니다 — 본인 작업이면 이름을 채워 주세요.
 
 ---
+### 11/30 · 서버 구축 스크립트 (AWS EC2 안에 DB·백엔드·프론트) · 요청: 정준교
+- 한 일: 교수님 지적("localhost 말고 서버를 구축해 서버 안에 DB·백엔드를 만들고 실행")에 맞춰 `deploy/` 폴더 — `setup_server.sh`(Ubuntu 24.04 서버에서 한 번: 스왑·MariaDB·Python·Node 22·nginx 설치 → DB 만들기 → 코드 받기 → migrate·작품 수집·시연 데이터·랭킹 → 빌드 → gunicorn·next start 자동 실행 → `http://서버주소`), `update.sh`(새 코드 반영), `README.md`(AWS 콘솔 → 접속 → 설치 → 화면 확인 순서)
+- 확인: 이 환경(같은 Ubuntu 24.04)에서 리허설 — apt 설치 ✅ · DB 만들기 ✅ · 깨끗한 clone 에서 `npm ci`·`npm run build` ✅ · migrate·collectstatic ✅ · seed_demo·build_rankings ✅ · gunicorn(DEBUG=False)+next start+nginx 로 `/`·`/ranking`·`/me/ratings`·`/api/v1/health/`·`/admin/`·static 모두 200 ✅ · 브라우저로 가입·로그인 → 홈·랭킹에 DB 작품 표시 ✅. AWS 콘솔·TMDB 수집은 실제 서버에서 처음 실행
+- 남은 일·주의: 정준교가 EC2 를 만들고 스크립트 실행 → **URL 을 단톡방에 공유**. 서버 DB 는 각자 PC DB 와 다름(회원·평점 새로 시작). 서버 열쇠(.pem)·`backend/.env` 는 절대 GitHub 에 올리지 않기. 개인별 테스트 환경(3명)은 통합 서버가 뜬 뒤 추가 예정
+
 ### 11/29 · 4-1 완료 기준 확인 (실제 작품) · 요청: 정재준
 - 한 일: 정재준 PC(TMDB 인기 200편)에서 4-1 완료 기준 1~3 확인 후 `docs/prd/4-1_search_detail.md` 체크. 1번 예시 "오징어"는 PC마다 수집 작품이 달라 없을 수 있어 "DB 에 있는 작품 제목 2글자 이상 검색 → 결과에 나옴"으로 바꿈
 - 커밋: (이 항목과 같은 커밋)
