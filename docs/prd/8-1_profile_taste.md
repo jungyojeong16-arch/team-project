@@ -2,9 +2,9 @@
 
 | 항목 | 내용 |
 |---|---|
-| 상태 | 🟡 일부 완료 — 프로필에 닉네임·이메일·설문 결과 표시 ✅(11/10), 취향 수정 화면(Step 3, FR8~FR10) ✅(11/24, 기억에 남는 작품 카드 모양·D8 남음), 프로필 요약 API·Figma 프로필 화면(Step 1~2) ⬜ (11/27) |
+| 상태 | 🟡 일부 완료 — 프로필에 닉네임·이메일·설문 결과 표시 ✅(11/10), 취향 수정 화면(Step 3, FR8~FR10) ✅(11/24, 기억에 남는 작품 카드 모양·D8 남음), **프로필 요약 API(Step 1) ✅**(11/30 — `GET /me/profile-summary/` 좋아요·평점 수·평균, 최근 평점 3개, 장르 비율, 주로 찾는 시청 상황, 또래 비교, 가입일 / 최근 좋아요·취향 키워드·FR6·D8 제외), Figma 프로필 화면(Step 2) ⬜ |
 | Figma | [프로필 정보](https://www.figma.com/design/MCj90ViECjscPBHzbGNyqq?node-id=130-846) · [취향 수정](https://www.figma.com/design/MCj90ViECjscPBHzbGNyqq?node-id=220-5925) |
-| 코드 | `app/profile/page.tsx`, `views.py`(me, save_survey) , `app/me/taste/page.tsx`, `app/_components/survey-questions.tsx` / 예정: `views.py`(profile_summary) |
+| 코드 | `app/profile/page.tsx`, `views.py`(me, save_survey, profile_summary), `backend/core/profile.py`, `app/me/taste/page.tsx`, `app/_components/survey-questions.tsx` |
 | 테이블 | `member`, `genre_preference`, `watch_history`, `rating`, `content_like`, `recommendation` |
 | 담당 | **정재준** (PRD 확정·바이브 코딩) |
 | 함께 확인 | 정준교(API) |
@@ -58,7 +58,7 @@
 - Figma의 "프로필 예시 · 샘플 데이터" 문구는 지운다.
 
 ## 6. 완료 기준
-- [ ] 프로필 숫자(좋아요 수·평점 수·평균)가 HeidiSQL에서 센 값과 같다
+- [x] 프로필 숫자(좋아요 수·평점 수·평균)가 HeidiSQL에서 센 값과 같다 (11/30 평점 수·평균·또래 비교 확인 — 좋아요 수는 5-2 후 다시 확인)
 - [ ] 로맨스 작품 3개에 좋아요 → 장르 비율에서 로맨스가 올라간다
 - [x] 취향 수정 화면에 기존 설문 값이 채워져 있다 (11/24 정재준 PC — 기억에 남는 작품은 작품 데이터 수집 후 다시 확인)
 - [ ] 비선호에 공포 추가 후 저장 → 맞춤 추천에서 공포 작품이 사라진다
@@ -147,11 +147,11 @@ tests.py 에 ① 활동 없는 회원 → 200·0·null·빈 목록, ⑥ 로그�
 끝나면 python manage.py test core 결과를 보여 주고 커밋해 줘(push 는 하지 마).
 ```
 직접 확인
-- [ ] `python manage.py test core` 마지막 줄 `OK`
-- [ ] `rating_count`·`rating_average` = http://localhost:3000/me/ratings 위 숫자
-- [ ] `recent_ratings` 3개 = 나의 평점 첫 쪽 3개 (평점이 없으면 2~4개 먼저 남기기)
-- [ ] `like_count` 0 (5-2 전이라 맞는 값)
-- [ ] `joined_at` = 관리자 페이지(127.0.0.1:8000/admin) → 회원 → 내 계정 가입일
+- [x] `python manage.py test core` 마지막 줄 `OK`
+- [x] `rating_count`·`rating_average` = http://localhost:3000/me/ratings 위 숫자 (11/30 4개 · 3.8)
+- [x] `recent_ratings` 3개 = 나의 평점 첫 쪽 3개 (평점이 없으면 2~4개 먼저 남기기) (11/30 스텝스·칼키·스파이더맨)
+- [x] `like_count` 0 (5-2 전이라 맞는 값)
+- [x] `joined_at` = 관리자 페이지(127.0.0.1:8000/admin) → 회원 → 내 계정 가입일
 
 ##### 2단계 — c(장르 비율 상위 3개 · 주로 찾는 시청 상황)
 ```
@@ -163,10 +163,10 @@ tests.py 에 ④ 장르 비율(4.0 미만 제외, ContentLike 행을 직접 넣�
 끝나면 테스트 결과를 보여 주고 커밋해 줘(push 는 하지 마).
 ```
 직접 확인
-- [ ] `python manage.py test core` `OK`
-- [ ] `taste.basis` — 4점 이상 평점이 있으면 `"activity"`, 없으면 `"survey"` 이고 `genres` = 취향 수정(/me/taste)의 선호 장르
-- [ ] 4점 이상 준 작품들의 장르를 상세 팝업에서 세어 상위 3개 %와 대략 맞는지
-- [ ] http://localhost:3000/recommend 에서 상황 탭 하나(예: 혼자 보는 밤)의 작품 [바로 보기] 2번 → 다시 실행하면 `main_situation` 이 그 상황 이름
+- [x] `python manage.py test core` `OK`
+- [x] `taste.basis` — 4점 이상 평점이 있으면 `"activity"`, 없으면 `"survey"` 이고 `genres` = 취향 수정(/me/taste)의 선호 장르
+- [x] 4점 이상 준 작품들의 장르를 상세 팝업에서 세어 상위 3개 %와 대략 맞는지 (11/30 SF·액션 50%)
+- [x] http://localhost:3000/recommend 에서 상황 탭 하나(예: 혼자 보는 밤)의 작품 [바로 보기] 2번 → 다시 실행하면 `main_situation` 이 그 상황 이름 (11/30 혼자 보는 밤 — '전체 상황' 추천에서 누른 것은 안 셈)
 
 ##### 3단계 — d(또래 비교) + 마무리 기록
 ```
@@ -178,8 +178,8 @@ tests.py 에 ② 또래 비교 계산(다른 20대 평점 직접 넣고 차이 �
 끝나면 전체 테스트를 돌리고, WORKLOG 맨 위 항목(요청: 정재준)·8-1 PRD 상태 줄·docs/prd/README.md 상태표·docs/prompts/8_mypage.md 기록을 갱신해서 커밋해 줘(push 는 하지 마).
 ```
 직접 확인
-- [ ] `python manage.py test core` `OK`
-- [ ] `peer.difference` = HeidiSQL 계산 (`<내번호>` 는 관리자 페이지 회원 번호, `'20s'` 는 내 연령대로 바꾸기)
+- [x] `python manage.py test core` `OK` (11/30 100개)
+- [x] `peer.difference` = HeidiSQL 계산 (`<내번호>` 는 관리자 페이지 회원 번호, `'20s'` 는 내 연령대로 바꾸기) (11/30 정재준 PC: 20대 · 4편 · 3.8 vs 3.4 · 차이 0.4 — API = SQL)
 ```sql
 SELECT COUNT(*) AS 비교작품수, ROUND(AVG(r.score - p.avg_score), 1) AS 차이
 FROM rating r
@@ -188,8 +188,8 @@ JOIN (SELECT content_id, AVG(score) AS avg_score FROM rating
       GROUP BY content_id) p ON p.content_id = r.content_id
 WHERE r.member_id = <내번호>;
 ```
-- [ ] 취향 수정(/me/taste)에서 연령대 "응답 안 함" 저장 → 다시 실행하면 `peer` 가 `null` (확인 후 원래 연령대로 되돌리기)
-- [ ] 끝나면 6. 완료 기준 "프로필 숫자가 HeidiSQL에서 센 값과 같다" 체크
+- [x] 취향 수정(/me/taste)에서 연령대 "응답 안 함" 저장 → 다시 실행하면 `peer` 가 `null` (확인 후 원래 연령대로 되돌리기) (11/30 확인 후 20대로 되돌림)
+- [x] 끝나면 6. 완료 기준 "프로필 숫자가 HeidiSQL에서 센 값과 같다" 체크
 ### Step 2 — 프로필 화면
 ```
 app/profile/page.tsx 를 Figma 노드 130:846 "프로필 정보" 와 똑같이 바꿔 줘.
