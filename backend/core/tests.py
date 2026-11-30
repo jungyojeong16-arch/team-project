@@ -1596,3 +1596,86 @@ class ProfileSummaryTests(APITestCase):
         self.assertEqual([r["content_id"] for r in recent], [self.c[3].id, self.c[2].id, self.c[1].id])  # 최근 평가순 3개
         self.assertEqual(recent, self.client.get("/api/v1/me/ratings/").data["results"])  # 5-1 첫 쪽과 똑같은 모양·순서
         self.assertEqual(recent[0]["movie"]["title"], "프로필작품3")
+
+    def _genre(self, content, *names):
+        from .models import ContentGenre, Genre
+
+        for name in names:
+            ContentGenre.objects.create(content=content, genre=Genre.objects.get(name=name))
+
+    def test_genre_ratio_from_likes_and_high_ratings(self):
+        """④ 장르 비율 — 4.0점 이상 평점 + 좋아요 작품(중복 1번), 4.0 미만 제외, 좋아요 행을 넣으면 바로 반영"""
+        from .models import ContentLike
+
+        self._genre(self.c[0], "로맨스", "드라마")
+        self._genre(self.c[1], "로맨스")
+        self._genre(self.c[2], "코미디")
+        self._genre(self.c[3], "공포")
+        Rating.objects.create(member=self.member, content=self.c[0], score=Decimal("5.0"))
+        Rating.objects.create(member=self.member, content=self.c[1], score=Decimal("4.0"))  # 4.0 은 들어감
+        Rating.objects.create(member=self.member, content=self.c[2], score=Decimal("3.5"))  # 4.0 미만 → 코미디 빠짐
+
+        taste = self.client.get(self.URL).data["taste"]
+        self.assertEqual(taste["basis"], "activity")
+        self.assertEqual(taste["genres"], [{"name": "로맨스", "percent": 67}, {"name": "드라마", "percent": 33}])  # 2/3 · 1/3
+
+        ContentLike.objects.create(member=self.member, content=self.c[3])  # 5-2 가 생기면 이렇게 행이 들어옴
+        ContentLike.objects.create(member=self.member, content=self.c[0])  # 평점도 준 작품 → 한 번만 셈
+        taste = self.client.get(self.URL).data["taste"]
+        # 로맨스 2 · 드라마 1 · 공포 1 (전체 4) — 같은 개수는 이름순(공포 < 드라마)
+        self.assertEqual(
+            taste["genres"],
+            [{"name": "로맨스", "percent": 50}, {"name": "공포", "percent": 25}, {"name": "드라마", "percent": 25}],
+        )
+
+    def test_genre_ratio_falls_back_to_survey(self):
+        """④ 좋아요·4점 이상 평점이 없으면 설문 선호 장르로 똑같이 나눔 (상위 3개)"""
+        from .models import Genre, GenrePreference
+
+        Rating.objects.create(member=self.member, content=self.c[2], score=Decimal("3.0"))  # 4.0 미만은 활동으로 안 셈
+        for name in ["SF", "드라마", "스릴러", "액션"]:
+            GenrePreference.objects.create(member=self.member, genre=Genre.objects.get(name=name), kind="like")
+        GenrePreference.objects.create(member=self.member, genre=Genre.objects.get(name="공포"), kind="dislike")
+
+        taste = self.client.get(self.URL).data["taste"]
+        self.assertEqual(taste["basis"], "survey")
+        self.assertEqual(
+            taste["genres"],
+            [{"name": "SF", "percent": 25}, {"name": "드라마", "percent": 25}, {"name": "스릴러", "percent": 25}],
+        )  # 비선호(공포)는 안 들어감
+
+    def test_main_situation_counts_only_recommended_clicks(self):
+        """⑤ 주로 찾는 시청 상황 — 상황 있는 추천으로 받은 뒤 [바로 보기]를 누른 작품만, 최다 상황"""
+        import datetime
+
+        from django.utils import timezone
+
+        from .models import Recommendation, Tpo, WatchHistory
+
+        now = timezone.now()
+        ago = lambda hours: now - datetime.timedelta(hours=hours)
+        night, weekend = Tpo.objects.get(name="혼자 보는 밤"), Tpo.objects.get(name="주말에 함께")
+
+        def recommend(content, tpo, hours):
+            rec = Recommendation.objects.create(member=self.member, content=content, tpo=tpo, rank=1)
+            Recommendation.objects.filter(pk=rec.pk).update(recommended_at=ago(hours))  # 추천일시는 자동이라 따로 바꿈
+
+        def click(content, hours):
+            WatchHistory.objects.create(member=self.member, content=content, source="direct", watched_at=ago(hours))
+
+        recommend(self.c[0], night, 10)
+        recommend(self.c[1], night, 10)
+        recommend(self.c[2], weekend, 10)
+        recommend(self.c[3], None, 10)  # '전체 상황' 추천(상황 없음)은 안 셈
+        recommend(self.c[4], weekend, 1)  # 누른 뒤에 받은 추천도 안 셈
+        click(self.c[0], 5)
+        click(self.c[1], 4)
+        click(self.c[2], 3)
+        click(self.c[3], 2)
+        click(self.c[3], 2)
+        click(self.c[4], 2)
+        WatchHistory.objects.create(member=self.member, content=self.c[2], source="survey")  # 설문 기록은 바로 보기가 아님
+        self.assertEqual(self.client.get(self.URL).data["taste"]["main_situation"], "혼자 보는 밤")  # 밤 2 · 주말 1
+
+        click(self.c[2], 1)  # 밤 2 · 주말 2 → 같으면 더 최근에 누른 상황
+        self.assertEqual(self.client.get(self.URL).data["taste"]["main_situation"], "주말에 함께")
