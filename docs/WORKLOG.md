@@ -8,6 +8,12 @@
 > 11/21 이전 항목은 GitHub 커밋 기록으로 정리했습니다. 커밋에 요청한 사람이 적혀 있지 않은 것은 "요청: 기록 없음"으로 두었습니다 — 본인 작업이면 이름을 채워 주세요.
 
 ---
+### 12/1 · 서버에 올린 2·3·7 점검 — 디즈니+ 바로가기를 첫 화면으로 · 요청: 홍준화
+- 한 일: 11/30 서버(MariaDB·`DEBUG=False`) 기준으로 홍준화 담당 2·3·7 점검. ① 디즈니+ [바로 보기]가 서버에서도 "없는 페이지" → `backend/core/tmdb.py` 디즈니+ 주소를 첫 화면 `https://www.disneyplus.com/ko-kr` 로 (12/1 Chrome 에서 검색 주소 3가지 다시 열어 봐도 모두 없는 페이지, 첫 화면은 정상. 검색어는 안 이어짐) + **`python manage.py import_tmdb --relink`** 추가 — TMDB 접속·키 없이 저장된 바로가기 주소만 다시 만듦 ② MariaDB 에서 시간대 때문에 틀어지는 날짜 조회(`__date` 등)·하드코딩된 localhost 주소는 없음 → 고칠 것 없음
+- 커밋: (이 항목과 같은 커밋)
+- 확인: 테스트 101개 통과(SQLite, 새 테스트 1개), 타입 검사 통과. 홍준화 PC `--relink` → 바로가기 272개 중 57개(디즈니+ 전부) 바뀜, 다시 실행하면 0개
+- 남은 일·주의: **정준교 — 서버에서 `bash /srv/viewfit/deploy/update.sh` 다음에 `cd /srv/viewfit/backend && .venv/bin/python manage.py import_tmdb --relink` 한 번** (update.sh 는 작품 데이터를 다시 만들지 않아서 따로 해야 서버의 디즈니+ 주소가 바뀜). 시간 되면 같은 곳에서 `.venv/bin/python manage.py recommend_accuracy`(1~2분, 추천 정확도 ②)도 돌려서 결과를 단톡방에. **정재준 — 정재준 PC 에서도 `import_tmdb --relink` 한 번**. 4-1 상세 팝업 문구 "각 OTT의 작품 검색 결과로 연결됩니다."(`content-detail-modal.tsx`)는 이제 디즈니+ 만 첫 화면이라 조금 달라짐 — 고칠지는 4-1 담당이 정하기. 서버의 7-2 재방문 팝업은 `FEEDBACK_DELAY_HOURS` 기본 12시간이라 통합 테스트 참가자는 **다음 날 다시 들어와야** 팝업이 뜸 (추천 정확도 ④ 별점 모으기)
+
 ### 11/30 · 8-1 프로필 요약 API (Step 1, 1~3단계) · 요청: 정재준
 - 한 일: `GET /api/v1/me/profile-summary/` 🔒 — 계산은 `backend/core/profile.py` 새 파일 (저장 안 함). `stats`(좋아요·평점 수·평균 = 5-1 `rating.summary()`), `recent_ratings`(5-1 `my_ratings()` 첫 쪽 3개, `/me/ratings/` 와 같은 모양), `taste`(좋아요 ∪ 4.0점 이상 작품의 장르 비율 상위 3개 — 없으면 설문 선호 장르, 주로 찾는 시청 상황 — 상황 있는 추천을 받은 뒤 [바로 보기]를 누른 작품만), `peer`(같은 작품의 평가 당시 내 연령대 다른 회원 평균과 비교, 나 제외, 연령대 응답 안 함이면 null), `joined_at`
 - 5-2(정준교) 참고: 좋아요는 `content_like` 표를 그대로 읽어서 **좋아요 저장이 생기면 이 API는 고치지 않아도 숫자·장르 비율에 반영됨**. 최근 좋아요 4개(FR2)는 5-2 후 `recent_likes` 칸 추가 예정

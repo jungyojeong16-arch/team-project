@@ -2,7 +2,7 @@
 
 | 항목 | 내용 |
 |---|---|
-| 상태 | 🟡 코드 완료 (11/17, Step 1~3) · 실제 TMDB로 영화 20 + 시리즈 20 수집 확인 (OTT 6개 이름 연결·장르 번호 일치, 다시 실행 시 수정만) · 정준교 PC 수집 ✅ 11/21(TMDB 짧은 API 키로 동작 확인) · 홍준화 PC 수집 ✅(영화 100·시리즈 100, 11/23 DB 확인) · OTT 검색 주소 열어 보기 11/23 🟡 — **디즈니+ 바로가기 고장 ❌**(아래 6번) · 정재준 PC 수집 ⬜ · Step 4(D6 칸) ✅ 11/17 — 이미 수집한 PC는 `import_tmdb` 를 한 번 더 실행하면 새 칸이 채워짐 |
+| 상태 | 🟡 코드 완료 (11/17, Step 1~3) · 실제 TMDB로 영화 20 + 시리즈 20 수집 확인 (OTT 6개 이름 연결·장르 번호 일치, 다시 실행 시 수정만) · 정준교 PC 수집 ✅ 11/21(TMDB 짧은 API 키로 동작 확인) · 홍준화 PC 수집 ✅(영화 100·시리즈 100, 11/23 DB 확인) · OTT 검색 주소 열어 보기 11/23 🟡 — 디즈니+ 바로가기 고장 → **12/1 디즈니+ 첫 화면으로 고침**(아래 6번, 이미 모은 DB 는 `import_tmdb --relink`) · 정재준 PC 수집 ✅ 11/29 · 서버 수집 ✅ 11/30(정준교) · Step 4(D6 칸) ✅ 11/17 — 이미 수집한 PC는 `import_tmdb` 를 한 번 더 실행하면 새 칸이 채워짐 |
 | Figma | 화면 없음 (관리자 명령). 모든 화면의 작품 카드가 이 데이터를 씀 |
 | 코드 | `backend/core/tmdb.py`, `backend/core/management/commands/import_tmdb.py`, `seed_demo.py`, 테스트 `tests.py`(ImportTmdbTests, SeedDemoTests) |
 | 테이블 | `content`, `genre`, `content_genre`, `ott_platform`, `content_platform`, `tpo`, `content_tpo` (+ 시연용 `member`, `rating`) |
@@ -78,7 +78,8 @@
   - ✅ 티빙·웨이브·왓챠: 로그인 없이 검색 결과가 열리고 그 작품이 나옴
   - 🟡 넷플릭스: 로그인 화면으로 가지만 주소에 검색어가 남아 있음(`login?nextpage=…search?q=…`) → 로그인하면 검색 화면으로 이어지는 구조
   - 🟡 쿠팡플레이: 첫 화면으로 가지만 주소에 `returnpath=/search?keyword=…` 가 남아 있음 → 로그인 뒤 결과는 확인 못 함
-  - ❌ **디즈니+: `https://www.disneyplus.com/search?q=…` 가 "The page you were looking for cannot be found"(없는 페이지)**. `/ko-kr/search`·`/browse/search` 도 같음 (`/home` 은 로그인 화면으로 넘어가므로 로그인 문제가 아니라 주소가 틀린 것). 홍준화 PC 작품 200개 중 57개가 디즈니+ 제공 → [바로 보기]에서 디즈니+를 고르면 오류 페이지. **11/23 결정: 지금은 그대로 두고 기록만** (고치려면 `backend/core/tmdb.py` 의 OTT 검색 주소 표 `DISNEY_PLUS` 를 바꾸고 `import_tmdb` 를 다시 실행 — 첫 화면 `https://www.disneyplus.com/` 으로 바꾸거나, 디즈니+에 로그인해서 진짜 검색 주소를 확인)
+  - ❌ **디즈니+: `https://www.disneyplus.com/search?q=…` 가 "The page you were looking for cannot be found"(없는 페이지)**. `/ko-kr/search`·`/browse/search` 도 같음 (`/home` 은 로그인 화면으로 넘어가므로 로그인 문제가 아니라 주소가 틀린 것). 홍준화 PC 작품 200개 중 57개가 디즈니+ 제공 → [바로 보기]에서 디즈니+를 고르면 오류 페이지. 11/23 결정: 그대로 두고 기록만
+  - 🟡 **12/1 고침: 디즈니+ 는 첫 화면 `https://www.disneyplus.com/ko-kr` 로** — 서버(11/30)에서 통합 테스트 참가자가 오류 페이지를 보게 되어서. 12/1 Chrome 에서 `/search?q=`·`/ko-kr/search?q=`·`/ko-kr/browse/search?q=` 다시 열어 봐도 모두 없는 페이지, `/ko-kr` 은 정상("무궁무진한 영화, TV 시리즈, 오리지널 | 디즈니+"). 검색어는 이어지지 않아 디즈니+ 안에서 다시 검색해야 함. 이미 모은 DB 는 `python manage.py import_tmdb --relink`(TMDB 접속 없이 바로가기 주소만 다시 만듦 — 홍준화 PC 272개 중 57개 바뀜, 테스트 `test_relink_rebuilds_ott_links_without_tmdb`)
 - [x] `seed_demo` → 회원 60명·평점 생성, `seed_demo --clear` → 전부 삭제 (진짜 회원은 그대로) (홍준화 PC 60명·평점 1,850개, `--clear` 는 테스트 `test_seed_and_clear`)
 - [x] `python manage.py test core` 통과 (TMDB 응답은 가짜 데이터로 테스트) — 11/23 기준 전체 74개
 

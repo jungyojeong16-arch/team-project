@@ -141,12 +141,15 @@ PROVIDERS = [
 ]
 
 # 각 OTT 의 작품 검색 주소 (FR5 — OTT 들이 작품별 공식 주소를 공개하지 않아 검색 결과로 이동)
+# 주소를 바꾸면 이미 모은 작품은 python manage.py import_tmdb --relink 로 다시 만들기 (TMDB 접속 없음)
 SEARCH_URLS = {
     "NETFLIX": "https://www.netflix.com/search?q={q}",
     "TVING": "https://www.tving.com/search?keyword={q}",
     "COUPANG_PLAY": "https://www.coupangplay.com/search?keyword={q}",
     "WAVVE": "https://www.wavve.com/search?searchWord={q}",
-    "DISNEY_PLUS": "https://www.disneyplus.com/search?q={q}",
+    # 디즈니+ 는 검색 주소를 공개하지 않음 — /search?q= · /ko-kr/search?q= · /ko-kr/browse/search?q= 모두
+    # "없는 페이지"(11/23·12/1 Chrome 확인) → 오류 페이지 대신 디즈니+ 첫 화면으로 (검색어는 이어지지 않음)
+    "DISNEY_PLUS": "https://www.disneyplus.com/ko-kr",
     "WATCHA": "https://watcha.com/search?query={q}",
 }
 

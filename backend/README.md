@@ -118,6 +118,7 @@ python manage.py import_tmdb                          # 영화 100 + 시리즈 1
 python manage.py import_tmdb --movies 500 --series 500 # 더 많이
 python manage.py seed_demo                            # 시연용 가상 회원 60명·평점 (작품 40개 이상 필요)
 python manage.py seed_demo --clear                    # 가상 회원과 그 기록만 지우기
+python manage.py import_tmdb --relink                 # TMDB 접속 없이 OTT 바로가기 주소만 다시 만들기 (12/1 디즈니+ 첫 화면으로 바뀜 → 한 번 실행)
 ```
 - `import_tmdb` 는 다시 실행해도 작품이 두 배가 되지 않고 수정만 됩니다. 6개 OTT 어디에도 없는 작품은 건너뜁니다.
 - 끝나면 http://127.0.0.1:8000/api/v1/contents/ 에서 작품 카드 목록을 볼 수 있습니다.

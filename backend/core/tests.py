@@ -344,6 +344,29 @@ class ImportTmdbTests(TestCase):
         with self.assertRaisesMessage(CommandError, "TMDB_API_TOKEN"):
             call_command("import_tmdb", stdout=StringIO())
 
+    @override_settings(TMDB_API_TOKEN="")
+    def test_relink_rebuilds_ott_links_without_tmdb(self):
+        """--relink: 키 없이·TMDB 접속 없이 저장된 바로가기 주소만 지금 주소 표로 (12/1 디즈니+ 첫 화면)"""
+        from .models import ContentPlatform, Platform
+
+        movie = Content.objects.create(title="아바타", content_type="movie", tmdb_id=19995)
+        disney = ContentPlatform.objects.create(
+            content=movie, platform=Platform.objects.get(code="DISNEY_PLUS"),
+            deeplink_url="https://www.disneyplus.com/search?q=%EC%95%84%EB%B0%94%ED%83%80",  # 예전 고장 주소
+        )
+        netflix = ContentPlatform.objects.create(
+            content=movie, platform=Platform.objects.get(code="NETFLIX"),
+            deeplink_url="https://www.netflix.com/search?q=%EC%95%84%EB%B0%94%ED%83%80",  # 이미 맞는 주소
+        )
+        out = StringIO()
+        with mock.patch("core.tmdb.get", side_effect=AssertionError("TMDB 에 접속하면 안 됨")):
+            call_command("import_tmdb", "--relink", stdout=out)
+        self.assertIn("2개 중 1개", out.getvalue())
+        disney.refresh_from_db()
+        netflix.refresh_from_db()
+        self.assertEqual(disney.deeplink_url, "https://www.disneyplus.com/ko-kr")
+        self.assertEqual(netflix.deeplink_url, "https://www.netflix.com/search?q=%EC%95%84%EB%B0%94%ED%83%80")
+
     def test_token_forms(self):
         """읽기 액세스 토큰은 헤더로, 짧은 API 키는 주소로 — 따옴표·Bearer 는 떼고"""
         import io

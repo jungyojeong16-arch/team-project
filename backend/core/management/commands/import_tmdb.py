@@ -7,6 +7,8 @@ TMDB 에서 한국어(ko-KR) 인기 영화·시리즈를 가져와 저장합니�
   python manage.py import_tmdb                       영화 100 + 시리즈 100 (기본)
   python manage.py import_tmdb --movies 500 --series 500
   python manage.py import_tmdb --movies 0 --series 20 시리즈만 20개
+  python manage.py import_tmdb --relink               TMDB 에 접속하지 않고 OTT 바로가기 주소만 다시 만들기
+                                                      (tmdb.SEARCH_URLS 를 바꿨을 때 — 12/1 디즈니+ 첫 화면으로)
 
 - 같은 작품(tmdb_id + 작품유형)을 다시 가져오면 새로 만들지 않고 수정합니다.
 - 6개 OTT(넷플릭스·티빙·쿠팡플레이·웨이브·디즈니+·왓챠) 어디에도 없는 작품은 저장하지 않습니다.
@@ -27,8 +29,12 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--movies", type=int, default=100, help="가져올 영화 수 (기본 100)")
         parser.add_argument("--series", type=int, default=100, help="가져올 시리즈 수 (기본 100)")
+        parser.add_argument("--relink", action="store_true",
+                            help="TMDB 에 접속하지 않고, 저장된 작품의 OTT 바로가기 주소만 지금 주소 표로 다시 만들기")
 
     def handle(self, *args, **opts):
+        if opts["relink"]:
+            return self.relink()
         try:
             tmdb._token()
         except tmdb.MissingToken as e:
@@ -51,6 +57,20 @@ class Command(BaseCommand):
                 f"  {label[k]}: 새로 {v['created']} · 수정 {v['updated']} · "
                 f"OTT 없어서 건너뜀 {v['no_ott']} · 실패 {v['failed']}"
             )
+
+    def relink(self):
+        """저장된 content_platform 의 바로가기 주소를 tmdb.SEARCH_URLS 로 다시 만듦 (작품·장르·상황은 그대로)"""
+        rows = list(m.ContentPlatform.objects.select_related("content", "platform"))
+        changed = []
+        for row in rows:
+            if row.platform.code not in tmdb.SEARCH_URLS:
+                continue
+            url = tmdb.deeplink(row.platform.code, row.content.title)
+            if row.deeplink_url != url:
+                row.deeplink_url = url
+                changed.append(row)
+        m.ContentPlatform.objects.bulk_update(changed, ["deeplink_url"])
+        self.stdout.write(self.style.SUCCESS(f"완료: OTT 바로가기 {len(rows)}개 중 {len(changed)}개 주소를 바꿨어요"))
 
     def import_kind(self, content_type, target):
         counts = {"created": 0, "updated": 0, "no_ott": 0, "failed": 0}

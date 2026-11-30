@@ -33,3 +33,14 @@
 | 결과 | 커밋 [`2c8e557`](https://github.com/jungyojeong16-arch/team-project/commit/2c8e557) · `backend/core/tmdb.py`, `tests.py`(`test_token_forms`), `backend/README.md` |
 | 확인 | - [x] 테스트 `test_token_forms` 통과 <br> - [x] 정준교 PC 에서 짧은 API 키로 수집 성공 (11/21, PRD 상태 칸) |
 | 수정 요청 | — (이 기록 자체가 수집이 안 되던 문제에 대한 수정) |
+
+### 기록 4 — 서버에서 디즈니+ 바로가기를 첫 화면으로 (`import_tmdb --relink`)
+| 칸 | 내용 |
+|---|---|
+| 날짜 | 12/1 |
+| 보낸 프롬프트 | "지금 다시 팀원들이 수정한거 있나 확인해보고 기존 작업물올렸을때 문제되는것들 수정해줘" |
+| 기준 PRD | 2-1 FR5(`deeplink_url`), 6. 완료 기준 "deeplink_url 을 열면 해당 OTT 검색 화면" |
+| AI가 한 일 | 11/30 서버(MariaDB·DEBUG=False) 기준으로 2·3·7 점검 → 디즈니+ 바로가기만 문제(서버에서도 오류 페이지). Chrome 으로 검색 주소 3가지(`/search?q=`·`/ko-kr/search?q=`·`/ko-kr/browse/search?q=`) 다시 열어 봐도 모두 없는 페이지, 첫 화면 `/ko-kr` 은 정상 → `tmdb.SEARCH_URLS` 의 디즈니+ 를 첫 화면으로. 이미 모은 DB 를 고치려고 `import_tmdb --relink`(TMDB 접속·키 없이 바로가기 주소만 다시 만듦) 추가. MariaDB 시간대 문제 날짜 조회·하드코딩된 localhost 주소는 없음 확인 |
+| 결과 | 커밋: 이 기록과 같은 커밋 · `backend/core/tmdb.py`, `management/commands/import_tmdb.py`, `tests.py`(`test_relink_rebuilds_ott_links_without_tmdb`), `backend/README.md`, `docs/prd/2-1_tmdb_import.md` |
+| 확인 | - [x] 테스트 101개 통과 (SQLite) · 타입 검사 통과 <br> - [x] 홍준화 PC `import_tmdb --relink` → 272개 중 57개(디즈니+ 전부) 바뀜, 다시 실행하면 0개 <br> - [ ] 서버에서 `--relink` (정준교) <br> - [ ] 정재준 PC `--relink` |
+| 수정 요청 | 없음 |
