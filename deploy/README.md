@@ -52,7 +52,7 @@ ssh -i C:\keys\viewfit-key.pem ubuntu@서버주소
 
 ## 3단계 — 서버 안에서 설치 스크립트 실행 (약 15~25분, 대부분 기다리기)
 
-서버에 접속한 상태에서 두 줄:
+서버에 접속한 상태에서 먼저 `tmux new -s viewfit` (접속이 끊겨도 설치가 계속됨 — 다시 접속해서 `tmux attach -t viewfit` 으로 이어 보기), 그다음 두 줄:
 ```bash
 curl -fsSL https://raw.githubusercontent.com/jungyojeong16-arch/team-project/claude/viewfit-project-planning-qiqv1h/deploy/setup_server.sh -o setup_server.sh
 bash setup_server.sh
@@ -97,6 +97,7 @@ bash /srv/viewfit/deploy/update.sh
 | 화면은 뜨는데 "서버에 연결할 수 없어요" | `sudo systemctl status viewfit-backend` / `sudo journalctl -u viewfit-backend -n 50` |
 | 502 Bad Gateway | 방금 다시 켜는 중 → 10초 뒤 새로고침. 계속되면 위 두 명령 |
 | 탄력적 IP 를 나중에 바꿈 | `backend/.env` 의 `DJANGO_ALLOWED_HOSTS`·`CORS_ALLOWED_ORIGINS`, `/srv/viewfit/.env.production.local` 주소를 바꾸고 `bash /srv/viewfit/deploy/update.sh` |
+| 설치 중 `client_loop: send disconnect: Connection reset` | SSH 가 끊겨 설치가 멈춘 것. 다시 접속 → `tmux new -s viewfit` → 3단계 두 줄을 다시 실행 (끝난 단계는 건너뛰고 이어서 함). 접속할 때 `ssh -o ServerAliveInterval=30 -i …` 를 쓰면 덜 끊김 |
 | 작품이 0개 | TMDB 키를 `backend/.env` 에 넣고 `cd /srv/viewfit/backend && .venv/bin/python manage.py import_tmdb && .venv/bin/python manage.py seed_demo && .venv/bin/python manage.py build_rankings` |
 
 ## 비용 · 끝낼 때

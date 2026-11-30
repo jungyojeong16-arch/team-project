@@ -142,14 +142,19 @@ ok "테이블 준비 완료"
 
 # --- 6) 데이터 -----------------------------------------------------------------
 step "6/9 데이터: 작품 수집 → 시연용 가상 평점 → 랭킹 집계"
-COUNT="$(.venv/bin/python manage.py shell -c 'from core.models import Content; print(Content.objects.count())' 2>/dev/null | tail -1)"
-if [ "${COUNT:-0}" -gt 0 ]; then
-  ok "작품 ${COUNT}편이 이미 있어서 건너뜀"
-elif grep -q '^TMDB_API_TOKEN=.\+' "$ENV_FILE"; then
-  .venv/bin/python manage.py import_tmdb
-  .venv/bin/python manage.py seed_demo
-  .venv/bin/python manage.py build_rankings || .venv/bin/python manage.py build_rankings --offline
-  ok "데이터 준비 완료"
+# 중간에 접속이 끊겨도 다시 실행하면 빠진 것만 이어서 함 (영화·시리즈 / 가상 회원 / 랭킹 따로 확인)
+read -r MOVIES SERIES DEMO RANKS < <(.venv/bin/python manage.py shell -c '
+from core import models as m
+print(m.Content.objects.filter(content_type="movie").count(), m.Content.objects.filter(content_type="series").count(),
+      m.Member.objects.filter(email__endswith="@demo.viewfit.local").count(), m.Ranking.objects.count())' 2>/dev/null | tail -1)
+if grep -q '^TMDB_API_TOKEN=.\+' "$ENV_FILE"; then
+  if [ "${MOVIES:-0}" -eq 0 ] || [ "${SERIES:-0}" -eq 0 ]; then
+    .venv/bin/python manage.py import_tmdb   # 같은 작품은 덮어써서 다시 해도 안전
+    DEMO=0; RANKS=0
+  fi
+  [ "${DEMO:-0}" -gt 0 ] || .venv/bin/python manage.py seed_demo
+  [ "${RANKS:-0}" -gt 0 ] || .venv/bin/python manage.py build_rankings || .venv/bin/python manage.py build_rankings --offline
+  ok "데이터 준비 완료 (영화·시리즈·가상 평점·랭킹)"
 else
   echo "    ! TMDB 키가 없어서 건너뜀 → backend/.env 에 넣고: cd $APP_DIR/backend && .venv/bin/python manage.py import_tmdb && .venv/bin/python manage.py seed_demo && .venv/bin/python manage.py build_rankings"
 fi
