@@ -273,27 +273,37 @@ TRAILER_CACHE_SECONDS = 60 * 60 * 24  # 예고편은 자주 안 바뀌어서 하
 def content_trailer(request, content_id):
     """작품의 YouTube 공식 예고편 (12/1 — 홈 오늘의 추천·작품 상세 팝업).
 
-    {youtube_key: 첫 후보, youtube_keys: [후보 최대 5개], name, language}
-    DB 에 저장하지 않고 TMDB videos 에서 찾아 하루 동안 기억함. TMDB 실패·키 없음·예고편 없음 → youtube_key null (화면은 대표 이미지만)
+    {youtube_key: 첫 후보, youtube_keys: [후보 최대 5개], name, language,
+     original_language: 작품 원래 언어, trailers: [{key, language, captions}]}
+    captions = 한국어 자막을 켤지 (한국 작품·한국어 예고편은 끔, 외국 작품은 켬 — 12/1 정준교)
+    DB 에 저장하지 않고 TMDB 에서 찾아 하루 동안 기억함. TMDB 실패·키 없음·예고편 없음 → youtube_key null (화면은 대표 이미지만)
     화면은 첫 후보가 퍼가기 금지 등으로 안 나오면 다음 후보로 넘어감
     """
     content = m.Content.objects.filter(pk=content_id).only("id", "tmdb_id", "content_type").first()
     if content is None:
         raise NotFound("작품을 찾을 수 없어요.")
-    empty = {"youtube_key": None, "youtube_keys": [], "name": "", "language": None}
+    empty = {"youtube_key": None, "youtube_keys": [], "name": "", "language": None, "original_language": None, "trailers": []}
     if not content.tmdb_id:
         return Response(empty)
-    cache_key = f"trailers:{content.content_type}:{content.tmdb_id}"
+    cache_key = f"trailers:v2:{content.content_type}:{content.tmdb_id}"  # v2: 자막 정보 추가 (12/1)
     found = cache.get(cache_key)
     if found is None:
         try:
-            picked = tmdb.trailers(content.content_type, content.tmdb_id)
+            info = tmdb.trailer_info(content.content_type, content.tmdb_id)
         except tmdb.TmdbError:
             return Response(empty)  # 잠깐 실패한 것은 기억하지 않음 (다음에 다시 시도)
+        picked = info["trailers"]
         found = (
-            {"youtube_key": picked[0]["key"], "youtube_keys": [p["key"] for p in picked], "name": picked[0]["name"], "language": picked[0]["language"]}
+            {
+                "youtube_key": picked[0]["key"],
+                "youtube_keys": [p["key"] for p in picked],
+                "name": picked[0]["name"],
+                "language": picked[0]["language"],
+                "original_language": info["original_language"],
+                "trailers": [{"key": p["key"], "language": p["language"], "captions": p["captions"]} for p in picked],
+            }
             if picked
-            else empty
+            else {**empty, "original_language": info["original_language"]}
         )
         cache.set(cache_key, found, TRAILER_CACHE_SECONDS)
     return Response(found)
