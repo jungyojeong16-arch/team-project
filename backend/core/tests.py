@@ -524,7 +524,7 @@ class ContentDetailAndHomeFeedTests(APITestCase):
         self.assertEqual(res.status_code, 200)
         self.assertTrue(res.data["success"])
         data = res.data["data"]
-        self.assertEqual(set(data), {"user", "tpo", "hero", "recommendations", "rankings", "cross_age_picks"})
+        self.assertEqual(set(data), {"user", "tpo", "hero", "recommendations", "rankings", "cross_age_picks", "peer_picks"})
         self.assertEqual(data["user"], {"id": self.member.id, "nickname": "나", "age_group": "20s", "occupation": "학생"})
         self.assertEqual(set(data["rankings"][0]), {"rank", "rank_change", "is_new", "movie"})
 
@@ -544,6 +544,42 @@ class ContentDetailAndHomeFeedTests(APITestCase):
         self.assertNotIn("밤의 추적자", [m["title"] for m in data["recommendations"]])
         self.assertEqual([m["title"] for m in data["cross_age_picks"]], ["가족 드라마"])  # 20·30·40대 각 3개 이상
         self.assertEqual(data["rankings"][0]["movie"]["title"], "가족 드라마")
+
+    def test_cross_age_by_gap_and_peer_picks_from_generation_ranking(self):
+        """12/1 — 세대별 교차 평점은 세대 간 차이(Δ) 큰 순, 또래가 극찬한 작품은 6-2 세대별 랭킹 순서"""
+        from .models import ContentPlatform, Platform
+
+        netflix = Platform.objects.get(code="NETFLIX")
+        scores = {  # 작품: {연령대: 평점 3개}
+            "세대 갈림": {"20s": [5, 5, 5], "30s": [3, 3, 3], "40s": [4, 4, 4]},  # Δ 2.0
+            "조금 갈림": {"20s": [4, 4, 4], "30s": [3.5, 3.5, 3.5], "40s": [4, 4, 4]},  # Δ 0.5
+            "40대 부족": {"20s": [5, 5, 5], "30s": [1, 1, 1], "40s": [3, 3]},  # 40대 2개 → 교차 평점에서 빠짐
+        }
+        n = 0
+        for title, by_age in scores.items():
+            c = Content.objects.create(title=title, content_type="movie", release_year=2024)
+            ContentPlatform.objects.create(content=c, platform=netflix, deeplink_url="https://x")
+            for age, values in by_age.items():
+                for v in values:
+                    n += 1
+                    rater = Member.objects.create_user(f"g{n}@x.kr", f"세대{n}", "viewfit123!", age_group=age)
+                    Rating.objects.create(member=rater, content=c, score=Decimal(str(v)))
+
+        data = self.feed()
+        cross = data["cross_age_picks"]
+        self.assertEqual([m["title"] for m in cross], ["세대 갈림", "조금 갈림", "가족 드라마"])  # Δ 2.0 > 0.5 > 0
+        # 화면의 20·30·40대 숫자 = 직접 계산한 평균 (PRD 완료 기준)
+        by_age = {r["age_group"]: r["average"] for r in cross[1]["rating"]["by_age_group"]}
+        self.assertEqual((by_age["20s"], by_age["30s"], by_age["40s"]), (4.0, 3.5, 4.0))
+
+        # 내 연령대(20대) 평균 높은 순 = /api/v1/rankings/generation/?age=20s 1~10위
+        generation = self.client.get("/api/v1/rankings/generation/", {"age": "20s"}).data["items"]
+        self.assertEqual([m["title"] for m in data["peer_picks"]], [i["movie"]["title"] for i in generation][:10])
+        self.assertEqual([m["title"] for m in data["peer_picks"]], ["세대 갈림", "40대 부족", "가족 드라마", "조금 갈림"])
+
+        Member.objects.filter(pk=self.member.pk).update(age_group=None)  # 연령대 '응답 안 함' → 또래 줄 숨김
+        self.member.refresh_from_db()
+        self.assertEqual(self.feed()["peer_picks"], [])
 
     def test_situation_by_time(self):
         from datetime import datetime

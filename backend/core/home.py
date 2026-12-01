@@ -8,7 +8,9 @@
                              칩·한 줄·태그는 설문 답(직업·선호 장르·기억에 남는 작품)으로 (아래 '설문 답으로 만드는 홈 문구')
                              (설문 안 한 회원·손님은 아래 임시 규칙: 시간대 상황 + 선호 장르)
   - rankings              : ✅ 6-1 주간 랭킹(ranking 테이블)이 있으면 그 1~10위·순위 변동 (없으면 임시 계산)
-  - cross_age_picks       : 임시 — 6-2 세대별 랭킹이 생기면 교체
+  - cross_age_picks       : ✅ 12/1 — 20·30·40대 모두 평가 3개 이상인 작품을 세대 간 평균 차이(Δ = 가장 높은 − 가장 낮은)가 큰 순 (PRD FR5)
+  - peer_picks            : ✅ 12/1 — 6-2 세대별 랭킹(ranking.generation_rows)의 내 연령대 1~10위 = /generation 화면과 같은 순서 (PRD FR6)
+                             연령대를 모르면(설문 '응답 안 함') 빈 목록 → 화면이 줄을 숨김
 """
 from collections import defaultdict
 from decimal import Decimal
@@ -25,6 +27,7 @@ RANKING_SIZE = 10
 CROSS_AGE_SIZE = 12
 CROSS_AGES = ["20s", "30s", "40s"]  # Figma 세대별 교차 평점 영역
 CROSS_AGE_MIN_COUNT = 3  # 연령대별 평가가 3개 이상일 때만 평균을 믿음 (4-1 FR2 와 같은 기준)
+PEER_SIZE = 10
 RANKING_PRIOR_COUNT = 5  # 평가 수가 적은 작품이 1위가 되지 않게 (베이지안 평균)
 
 
@@ -232,9 +235,16 @@ def build_home_feed(member=None, now=None):
             {"rank": i + 1, "rank_change": 0, "is_new": False, "movie": card} for i, card in enumerate(_cards(temp))
         ]
 
-    # --- 세대별 교차 평점 (20·30·40대 모두 평가 3개 이상) ---
-    cross = [c for c in contents if _has_all_ages(c)]
-    cross = sorted(cross, key=lambda c: (-(c.rating_count or 0), c.id))[:CROSS_AGE_SIZE]
+    # --- 세대별 교차 평점: 20·30·40대 모두 평가 3개 이상 → 세대 간 차이(Δ)가 큰 순, 같으면 평가 많은 순 ---
+    gaps = {c.id: age_gap(c) for c in contents}
+    cross = [c for c in contents if gaps[c.id] is not None]
+    cross = sorted(cross, key=lambda c: (-gaps[c.id], -(c.rating_count or 0), c.id))[:CROSS_AGE_SIZE]
+
+    # --- 또래가 극찬한 작품: 6-2 세대별 랭킹의 내 연령대 1~10위 (OTT 에서 볼 수 있는 작품만) ---
+    peers = []
+    if member is not None and member.age_group:
+        rows = ranking.generation_rows(member.age_group, list(by_id))[:PEER_SIZE]
+        peers = [by_id[r["content_id"]] for r in rows]
 
     return {
         "user": _member_payload(member),
@@ -247,6 +257,7 @@ def build_home_feed(member=None, now=None):
         "recommendations": _cards(recommended),
         "rankings": rankings,
         "cross_age_picks": _cards(cross),
+        "peer_picks": _cards(peers),
     }
 
 
@@ -281,11 +292,16 @@ def _temporary_recommendations(member, contents, situation_ids):
     return ordered[:RECOMMEND_SIZE]
 
 
-def _has_all_ages(content):
-    counts = defaultdict(int)
+def age_gap(content):
+    """20·30·40대 평균 평점 차이(가장 높은 − 가장 낮은). 한 연령대라도 평가가 3개 미만이면 None
+    (평가할 당시 연령대 기준 — 세대별 랭킹 6-2 와 같음)"""
+    scores = defaultdict(list)
     for r in content.ratings.all():
-        counts[r.age_group_at_rating] += 1
-    return all(counts[age] >= CROSS_AGE_MIN_COUNT for age in CROSS_AGES)
+        scores[r.age_group_at_rating].append(r.score)
+    if any(len(scores[age]) < CROSS_AGE_MIN_COUNT for age in CROSS_AGES):
+        return None
+    averages = [sum(scores[age]) / len(scores[age]) for age in CROSS_AGES]
+    return max(averages) - min(averages)
 
 
 def _hero_message(hero, member, situation, headline=None):
@@ -312,4 +328,5 @@ def _empty_feed(member, now, situation):
         "recommendations": [],
         "rankings": [],
         "cross_age_picks": [],
+        "peer_picks": [],
     }
