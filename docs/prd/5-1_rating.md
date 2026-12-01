@@ -2,7 +2,7 @@
 
 | 항목 | 내용 |
 |---|---|
-| 상태 | 🟡 11/24 — API 4개·별점 입력 팝업(`star-input.tsx`)·나의 평점·평점 반영 결과 화면 ✅ (테스트·브라우저 확인) / 상세 팝업(4-1 FR3)에 별점 버튼 연결 ⬜ (정재준, `RatingDialog` 사용) · 정준교 PC 확인·화면 검수 ⬜ |
+| 상태 | 🟡 11/24 — API 4개·별점 입력 팝업(`star-input.tsx`)·나의 평점·평점 반영 결과 화면 ✅ (테스트·브라우저 확인) · 12/1 상세 팝업(4-1 FR3) 별점 버튼 ✅ (5-2 와 같이) · 상단 프로필 메뉴 평점 개수 ✅ 12/1 / 화면 검수 ⬜ |
 | Figma | [나의 평점](https://www.figma.com/design/MCj90ViECjscPBHzbGNyqq?node-id=220-2672) · [평점 반영 결과 · 랭킹 변화](https://www.figma.com/design/MCj90ViECjscPBHzbGNyqq?node-id=224-4225) |
 | 코드 | `backend/core/rating.py`, `views.py`(content_rating, content_rating_result, my_ratings), `app/_lib/rating.ts`, `app/_components/star-input.tsx`(StarInput·RatingDialog), `app/_components/profile-header.tsx`, `app/me/ratings/page.tsx`, `app/me/ratings/result/[id]/page.tsx` |
 | 테이블 | `rating`(member, content, score, comment, age_group_at_rating, rated_at, updated_at), `ranking` |
