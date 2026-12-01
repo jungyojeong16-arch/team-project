@@ -148,8 +148,12 @@ from core import models as m
 print(m.Content.objects.filter(content_type="movie").count(), m.Content.objects.filter(content_type="series").count(),
       m.Member.objects.filter(email__endswith="@demo.viewfit.local").count(), m.Ranking.objects.count())' 2>/dev/null | tail -1)
 if grep -q '^TMDB_API_TOKEN=.\+' "$ENV_FILE"; then
-  if [ "${MOVIES:-0}" -eq 0 ] || [ "${SERIES:-0}" -eq 0 ]; then
-    .venv/bin/python manage.py import_tmdb   # 같은 작품은 덮어써서 다시 해도 안전
+  # 기본 목표 영화 100 · 시리즈 100 (import_tmdb 기본값). 중간에 끊겨 덜 모였으면 모자란 쪽만 다시 (12/1 홍준화 — 시리즈 11개로 멈춘 일)
+  if [ "${MOVIES:-0}" -lt 100 ] || [ "${SERIES:-0}" -lt 100 ]; then
+    NEED_M=100; NEED_S=100
+    [ "${MOVIES:-0}" -lt 100 ] || NEED_M=0
+    [ "${SERIES:-0}" -lt 100 ] || NEED_S=0
+    .venv/bin/python manage.py import_tmdb --movies "$NEED_M" --series "$NEED_S"   # 같은 작품은 덮어써서 다시 해도 안전
     DEMO=0; RANKS=0
   fi
   [ "${DEMO:-0}" -gt 0 ] || .venv/bin/python manage.py seed_demo
