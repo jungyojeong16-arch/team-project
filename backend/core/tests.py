@@ -1949,6 +1949,127 @@ class ProfileSummaryTests(APITestCase):
 
 
 # =============================================================================
+# 8-2 최근 관심사 반영 — 물어볼지(새 관심 작품 3개) · 동의하면 최근 장르 +2 · 비선호 제외 그대로 (12/1 홍준화)
+# =============================================================================
+
+
+class InterestUpdateTests(APITestCase):
+    CHECK = "/api/v1/me/interest-check/"
+    APPLY = "/api/v1/me/interest-apply/"
+
+    @classmethod
+    def setUpTestData(cls):
+        from django.utils import timezone
+
+        from .models import ContentGenre, ContentPlatform, Genre, Platform
+
+        g = {n: Genre.objects.get(name=n) for n in ["드라마", "코미디", "공포"]}
+        netflix = Platform.objects.get(code="NETFLIX")
+
+        def make(title, genres):
+            c = Content.objects.create(title=title, content_type="movie", release_year=2024)
+            for name in genres:
+                ContentGenre.objects.create(content=c, genre=g[name])
+            ContentPlatform.objects.create(content=c, platform=netflix)
+            return c
+
+        cls.drama = make("드라마 한 편", ["드라마"])  # 선호 장르 +3
+        cls.new_comedy = make("새 코미디", ["코미디"])  # 최근 관심 장르(코미디)와 겹침
+        cls.comedies = [make(f"본 코미디{i}", ["코미디"]) for i in range(3)]  # 최근에 4점 이상 줄 작품
+        cls.horror = make("무서운 코미디", ["공포", "코미디"])  # 비선호(공포) — 추천·관심 작품 모두에서 빠짐
+
+        cls.member = Member.objects.create_user(
+            "i@x.kr", "관심", "viewfit123!", age_group="20s", survey_completed_at=timezone.now()
+        )
+        cls.member.genre_preferences.create(genre=g["드라마"], kind="like")
+        cls.member.genre_preferences.create(genre=g["공포"], kind="dislike")
+
+    def setUp(self):
+        from .recommend import build_recommendations
+
+        self.client.force_authenticate(self.member)
+        build_recommendations(self.member)  # 오늘의 추천 묶음 (이 뒤 활동만 '새 활동')
+
+    def rate(self, content, score="4.5"):
+        return Rating.objects.create(member=self.member, content=content, score=Decimal(score))
+
+    def test_two_new_works_do_not_ask_three_do(self):
+        """PRD 완료 기준 1 — 새 관심 작품 3개부터 물어봄, 예시 작품은 가장 최근 것"""
+        self.rate(self.comedies[0])
+        self.rate(self.comedies[1])
+        res = self.client.get(self.CHECK)
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual((res.data["should_ask"], res.data["new_activity_count"]), (False, 2))
+
+        self.rate(self.comedies[2])
+        res = self.client.get(self.CHECK)
+        self.assertEqual((res.data["should_ask"], res.data["new_activity_count"]), (True, 3))
+        self.assertEqual(res.data["sample_content"]["title"], "본 코미디2")
+
+    def test_counts_likes_and_direct_watch_but_not_low_scores_disliked_or_old(self):
+        """좋아요·[바로 보기]도 셈 / 4.0 미만·비선호 장르·14일 지난 활동은 안 셈"""
+        import datetime
+
+        from django.utils import timezone
+
+        from .models import ContentLike, WatchHistory
+
+        ContentLike.objects.create(member=self.member, content=self.comedies[0])
+        WatchHistory.objects.create(member=self.member, content=self.comedies[1], source="direct")
+        self.rate(self.drama, "3.5")  # 4.0 미만
+        self.rate(self.horror)  # 비선호 장르 작품
+        self.assertEqual(self.client.get(self.CHECK).data["new_activity_count"], 2)
+
+        old = self.rate(self.comedies[2])
+        Rating.objects.filter(pk=old.pk).update(updated_at=timezone.now() - datetime.timedelta(days=15))
+        self.assertEqual(self.client.get(self.CHECK).data["new_activity_count"], 2)
+
+    def test_activity_before_last_batch_is_not_new(self):
+        from .recommend import build_recommendations
+
+        for c in self.comedies:
+            self.rate(c)
+        build_recommendations(self.member)  # 다음 날 첫 방문처럼 새 묶음
+        res = self.client.get(self.CHECK).data
+        self.assertEqual((res["should_ask"], res["new_activity_count"]), (False, 0))
+
+    def test_apply_adds_recent_genre_points_and_keeps_dislike(self):
+        """PRD 완료 기준 3·4 — 동의하면 새 묶음(최근 장르 작품이 위로), 비선호 장르는 그대로 빠짐"""
+        from .models import Recommendation
+        from .recommend import build_recommendations, latest_batch
+
+        for c in self.comedies:
+            self.rate(c)
+        before = [r.content.title for r in build_recommendations(self.member)]
+        self.assertEqual(before, ["드라마 한 편", "새 코미디"])  # 둘 다 3점(선호 장르 / 좋아한 작품 장르 겹침) → 작품 번호 순
+
+        batches = Recommendation.objects.values("recommended_at").distinct().count()
+        res = self.client.post(self.APPLY)
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(res.data["top"]["title"], "새 코미디")  # 3 + 최근 코미디 장르 +2 = 5
+        self.assertEqual(Recommendation.objects.values("recommended_at").distinct().count(), batches + 1)
+        applied = [r.content.title for r in latest_batch(self.member)]  # 방금 저장된 묶음
+        self.assertEqual(applied[0], "새 코미디")
+        self.assertNotIn("무서운 코미디", applied)
+
+    def test_check_saves_nothing_and_login_survey_required(self):
+        from .models import Recommendation
+
+        count = Recommendation.objects.count()
+        self.client.get(self.CHECK)
+        self.assertEqual(Recommendation.objects.count(), count)  # 묻기만 해서는 저장 안 함 (PRD 5번)
+
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get(self.CHECK).status_code, 401)
+        self.assertEqual(self.client.post(self.APPLY).status_code, 401)
+
+        no_survey = Member.objects.create_user("ns@x.kr", "설문전", "viewfit123!")
+        self.client.force_authenticate(no_survey)
+        self.assertFalse(self.client.get(self.CHECK).data["should_ask"])
+        self.assertEqual(self.client.post(self.APPLY).status_code, 403)
+
+
+# =============================================================================
 # 12/1 예고편 — TMDB videos 에서 YouTube 공식 예고편 고르기 · GET /contents/<id>/trailer/
 # =============================================================================
 

@@ -9,6 +9,7 @@ import { ErrorState, LoadingCards } from "./_components/status-view";
 import { SurveyPrompt, TodayPick } from "./_components/home/today-pick";
 import { CrossAgePicks, PeerPicks, RankingTop10, RecommendRow } from "./_components/home/home-rows";
 import { FeedbackModal } from "./_components/feedback-modal";
+import { InterestModal } from "./_components/interest-modal";
 
 /* ============================================================================
  * 0-4 홈 화면 (Figma Home Feed 9:5) — 로그인 안 했으면 1-2 웹 시작 화면(Figma 179:1801)
@@ -98,6 +99,8 @@ function HomeFeedView({ surveyDone }: { surveyDone: boolean }) {
           </div>
           {/* 7-2 재방문 추천 피드백 — 홈을 다 불러온 뒤 확인 */}
           <FeedbackModal />
+          {/* 8-2 최근 관심사 반영 — 7-2 를 띄울 차례가 아닐 때만, 반영하면 홈을 다시 불러와 오늘의 추천이 바뀜 */}
+          {surveyDone && <InterestModal onApplied={retry} />}
         </>
       )}
     </SiteShell>

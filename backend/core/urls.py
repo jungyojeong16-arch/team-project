@@ -33,4 +33,6 @@ urlpatterns = [
     path("me/", views.me, name="me"),
     path("me/survey/", views.save_survey, name="survey"),
     path("me/profile-summary/", views.profile_summary, name="profile-summary"),  # 8-1
+    path("me/interest-check/", views.interest_check, name="interest-check"),  # 8-2
+    path("me/interest-apply/", views.interest_apply, name="interest-apply"),  # 8-2
 ]
