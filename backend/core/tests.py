@@ -1768,7 +1768,11 @@ class TrailerTests(APITestCase):
 
         v = self.video
         self.assertIsNone(tmdb.pick_trailer([]))
-        self.assertIsNone(tmdb.pick_trailer([v("m", type_="Featurette"), v("vim", site="Vimeo"), v("ja", lang="ja")]))
+        self.assertIsNone(tmdb.pick_trailer([v("m", type_="Featurette"), v("vim", site="Vimeo")]))
+        # 일본 애니처럼 일본어 예고편만 있어도 나옴 (12/1 주술회전), 순서는 한국어 > 영어 > 일본어 > 그 밖
+        self.assertEqual(tmdb.pick_trailer([v("ja", lang="ja")])["key"], "ja")
+        self.assertEqual([p["key"] for p in tmdb.pick_trailers([v("fr", lang="fr"), v("ja", lang="ja"), v("en", lang="en"), v("ko")])], ["ko", "en", "ja", "fr"])
+        self.assertEqual(len(tmdb.pick_trailers([v(f"k{i}") for i in range(8)] + [v("k0")])), 5)  # 최대 5개, 같은 영상은 한 번
         # 예고편 > 티저 (언어보다 먼저)
         self.assertEqual(tmdb.pick_trailer([v("ko-teaser", type_="Teaser"), v("en-trailer", lang="en")])["key"], "en-trailer")
         # 같은 예고편이면 한국어 먼저
@@ -1792,11 +1796,22 @@ class TrailerTests(APITestCase):
         with mock.patch("core.tmdb.get", side_effect=fake):
             res = self.client.get(url)
             self.assertEqual(res.status_code, 200, res.data)
-            self.assertEqual(res.data, {"youtube_key": "abc123", "name": "abc123", "language": "en"})
+            self.assertEqual(res.data, {"youtube_key": "abc123", "youtube_keys": ["abc123", "teaser"], "name": "abc123", "language": "en"})
             self.client.get(url)  # 두 번째는 기억한 값
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0][0], "/tv/45140/videos")  # 시리즈 → TMDB tv
         self.assertEqual(calls[0][1]["_retries"], 1)  # 화면이 기다리니 한 번만
+
+    def test_series_falls_back_to_season_one(self):
+        def fake(path, **params):
+            if path == "/tv/45140/videos":
+                return {"results": [self.video("opening", type_="Opening Credits")]}
+            return {"results": [self.video("s1", lang="ja")]}
+
+        with mock.patch("core.tmdb.get", side_effect=fake) as get:
+            res = self.client.get(f"/api/v1/contents/{self.series.id}/trailer/")
+        self.assertEqual(res.data["youtube_key"], "s1")
+        self.assertEqual([c.args[0] for c in get.call_args_list], ["/tv/45140/videos", "/tv/45140/season/1/videos"])
 
     def test_api_without_trailer_or_on_error(self):
         from . import tmdb
@@ -1810,7 +1825,7 @@ class TrailerTests(APITestCase):
         with mock.patch("core.tmdb.get", return_value={"results": []}) as get:
             self.assertIsNone(self.client.get(url).data["youtube_key"])
             self.client.get(url)
-        self.assertEqual(get.call_count, 1)  # "예고편 없음"은 기억함
+        self.assertEqual(get.call_count, 2)  # 시리즈 전체 + 시즌 1 을 한 번씩 찾고, "예고편 없음"은 기억해서 두 번째 요청은 다시 안 물어봄
 
         with mock.patch("core.tmdb.get") as get:
             self.assertIsNone(self.client.get(f"/api/v1/contents/{self.no_tmdb.id}/trailer/").data["youtube_key"])

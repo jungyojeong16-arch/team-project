@@ -113,40 +113,65 @@ def details(content_type, tmdb_id):
 
 # 예고편 (12/1 정준교 요청 — 홈 오늘의 추천·작품 상세 팝업). DB 에 저장하지 않고 필요할 때 TMDB 에서 찾음
 TRAILER_TYPES = ("Trailer", "Teaser")  # 예고편 > 티저 (메이킹·클립은 안 씀)
-TRAILER_LANGS = ("ko", "en")  # 한국어 예고편 먼저, 없으면 영어
+# 한국어 > 영어 > 일본어(애니) > 그 밖. 12/1 처음엔 한국어·영어만 찾아서 주술회전 같은 일본 애니가 안 나왔음
+TRAILER_LANGS = ("ko", "en", "ja")
+TRAILER_REQUEST_LANGS = "ko,en,ja,zh,es,fr,de,hi,th,null"
+TRAILER_MAX = 5  # 퍼가기가 막힌 영상이 있으면 화면이 다음 후보로 넘어감
 
 
-def pick_trailer(results):
-    """TMDB videos 결과에서 YouTube 공식 예고편 1개 → {key, name, language} 또는 None
+def _lang_rank(lang):
+    return TRAILER_LANGS.index(lang) if lang in TRAILER_LANGS else len(TRAILER_LANGS)
 
-    순서: 예고편 > 티저 → 한국어 > 영어 → 공식(official) 먼저 → 최근 것
+
+def pick_trailers(results, limit=TRAILER_MAX):
+    """TMDB videos 결과에서 YouTube 예고편 후보 (좋은 순서, 최대 limit 개) → [{key, name, language}]
+
+    순서: 예고편 > 티저 → 한국어 > 영어 > 일본어 > 그 밖 → 공식(official) 먼저 → 최근 것
     """
-    videos = [
-        v for v in results
-        if v.get("site") == "YouTube" and v.get("key") and v.get("type") in TRAILER_TYPES and v.get("iso_639_1") in TRAILER_LANGS
-    ]
-    if not videos:
-        return None
+    videos = [v for v in results if v.get("site") == "YouTube" and v.get("key") and v.get("type") in TRAILER_TYPES]
     videos.sort(key=lambda v: v.get("published_at") or "", reverse=True)  # 최근 것 먼저 (아래 정렬은 순서를 유지함)
     videos.sort(key=lambda v: (
         TRAILER_TYPES.index(v["type"]),
-        TRAILER_LANGS.index(v["iso_639_1"]),
+        _lang_rank(v.get("iso_639_1")),
         0 if v.get("official") else 1,
     ))
-    best = videos[0]
-    return {"key": best["key"], "name": best.get("name", ""), "language": best["iso_639_1"]}
+    seen, picked = set(), []
+    for v in videos:
+        if v["key"] in seen:
+            continue
+        seen.add(v["key"])
+        picked.append({"key": v["key"], "name": v.get("name", ""), "language": v.get("iso_639_1")})
+    return picked[:limit]
+
+
+def pick_trailer(results):
+    """가장 좋은 예고편 1개 (없으면 None)"""
+    picked = pick_trailers(results, limit=1)
+    return picked[0] if picked else None
+
+
+def _videos(path):
+    data = get(path, _retries=1, _timeout=6, language="ko-KR", include_video_language=TRAILER_REQUEST_LANGS)
+    return data.get("results", [])
+
+
+def trailers(content_type, tmdb_id):
+    """작품의 YouTube 예고편 후보 목록 (없으면 []). 화면이 기다리므로 한 번만 짧게 시도.
+    시리즈는 작품 전체에 예고편이 없으면 시즌 1 예고편에서 찾음"""
+    kind = TMDB_KIND[content_type]
+    picked = pick_trailers(_videos(f"/{kind}/{tmdb_id}/videos"))
+    if not picked and content_type == "series":
+        try:
+            picked = pick_trailers(_videos(f"/tv/{tmdb_id}/season/1/videos"))
+        except TmdbError:
+            pass  # 시즌 정보가 없는 작품
+    return picked
 
 
 def trailer(content_type, tmdb_id):
-    """작품의 YouTube 예고편 (없으면 None). 화면이 기다리므로 한 번만 짧게 시도"""
-    data = get(
-        f"/{TMDB_KIND[content_type]}/{tmdb_id}/videos",
-        _retries=1,
-        _timeout=6,
-        language="ko-KR",
-        include_video_language=",".join(TRAILER_LANGS),
-    )
-    return pick_trailer(data.get("results", []))
+    """가장 좋은 예고편 1개 (없으면 None)"""
+    picked = trailers(content_type, tmdb_id)
+    return picked[0] if picked else None
 
 
 def genre_list(content_type):

@@ -13,7 +13,7 @@ API 목록 (주소 앞에 /api/v1 이 붙음)
   GET  /contents/search/?q=    제목 검색 (2글자 이상, 최대 20개) — 장르·OTT 코드 포함
   GET  /contents/<id>/         작품 상세 + my{score, liked}
   POST /contents/<id>/watch/   [바로 보기] 시청 기록 {platform}   * 로그인 필요
-  GET  /contents/<id>/trailer/ YouTube 공식 예고편 {youtube_key, name, language} (없으면 youtube_key: null) — 12/1 추가
+  GET  /contents/<id>/trailer/ YouTube 공식 예고편 {youtube_key, youtube_keys, name, language} (없으면 youtube_key: null) — 12/1 추가
 
   [5-1 평점]                                                 * 로그인 필요
   PUT    /contents/<id>/rating/          {score: 4.5, comment} 없으면 만들고 있으면 수정 (만들면 201)
@@ -265,22 +265,28 @@ TRAILER_CACHE_SECONDS = 60 * 60 * 24  # 예고편은 자주 안 바뀌어서 하
 def content_trailer(request, content_id):
     """작품의 YouTube 공식 예고편 (12/1 — 홈 오늘의 추천·작품 상세 팝업).
 
+    {youtube_key: 첫 후보, youtube_keys: [후보 최대 5개], name, language}
     DB 에 저장하지 않고 TMDB videos 에서 찾아 하루 동안 기억함. TMDB 실패·키 없음·예고편 없음 → youtube_key null (화면은 대표 이미지만)
+    화면은 첫 후보가 퍼가기 금지 등으로 안 나오면 다음 후보로 넘어감
     """
     content = m.Content.objects.filter(pk=content_id).only("id", "tmdb_id", "content_type").first()
     if content is None:
         raise NotFound("작품을 찾을 수 없어요.")
-    empty = {"youtube_key": None, "name": "", "language": None}
+    empty = {"youtube_key": None, "youtube_keys": [], "name": "", "language": None}
     if not content.tmdb_id:
         return Response(empty)
-    cache_key = f"trailer:{content.content_type}:{content.tmdb_id}"
+    cache_key = f"trailers:{content.content_type}:{content.tmdb_id}"
     found = cache.get(cache_key)
     if found is None:
         try:
-            picked = tmdb.trailer(content.content_type, content.tmdb_id)
+            picked = tmdb.trailers(content.content_type, content.tmdb_id)
         except tmdb.TmdbError:
             return Response(empty)  # 잠깐 실패한 것은 기억하지 않음 (다음에 다시 시도)
-        found = {"youtube_key": picked["key"], "name": picked["name"], "language": picked["language"]} if picked else empty
+        found = (
+            {"youtube_key": picked[0]["key"], "youtube_keys": [p["key"] for p in picked], "name": picked[0]["name"], "language": picked[0]["language"]}
+            if picked
+            else empty
+        )
         cache.set(cache_key, found, TRAILER_CACHE_SECONDS)
     return Response(found)
 
