@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, Ellipsis, Film, Pencil } from "lucide-react";
+import { Ellipsis, Film, Pencil } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { openContentDetail } from "../../_components/content-detail-modal";
 import { openLoginModal } from "../../_components/login-modal";
@@ -23,6 +23,7 @@ import {
   type ScoreFilter,
 } from "../../_lib/rating";
 import type { Movie } from "../../_lib/viewfit";
+import { CONTROL, CONTROL_OFF, CONTROL_ON, SelectControl } from "../me-ui";
 
 /* ============================================================================
  * 5-1 나의 평점 (Figma 220:2672) — 담당: 정준교
@@ -38,41 +39,6 @@ const TYPES: { value: TypeFilter; label: string }[] = [
   { value: "series", label: "시리즈" },
   { value: "movie", label: "영화" },
 ];
-
-const CONTROL = "flex h-9 items-center rounded-md border px-3.5 text-[13px] transition";
-const CONTROL_OFF = "border-white/[0.08] bg-[#141416] text-[#b3b1bc] hover:border-white/20";
-const CONTROL_ON = "border-[rgba(185,154,255,0.4)] bg-[rgba(167,139,250,0.08)] font-medium text-[#b99aff]";
-
-/** 별점 · 정렬 드롭다운 (Figma "Filter control" + chevron-down) */
-function SelectControl<T extends string>({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  value: T;
-  options: { value: T; label: string }[];
-  onChange: (value: T) => void;
-}) {
-  return (
-    <label className={`${CONTROL} ${CONTROL_OFF} relative gap-2 pr-9 focus-within:border-white/30`}>
-      <span className="sr-only">{label}</span>
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value as T)}
-        className="cursor-pointer appearance-none bg-transparent text-[13px] text-[#b3b1bc] outline-none"
-      >
-        {options.map((o) => (
-          <option key={o.value} value={o.value} className="bg-[#141416] text-white">
-            {o.label}
-          </option>
-        ))}
-      </select>
-      <ChevronDown className="pointer-events-none absolute right-3.5 size-3.5 text-[#b3b1bc]" aria-hidden />
-    </label>
-  );
-}
 
 function metaLine(movie: Movie) {
   return [movie.release_year || null, ...movie.genres.slice(0, 2).map((g) => g.name)].filter(Boolean).join(" · ");

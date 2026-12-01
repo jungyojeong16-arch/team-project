@@ -39,8 +39,9 @@ export function ProfileHeader({
     { key: "ratings", href: PROFILE_LINKS.ratings, label: "나의 평점", count: stats?.rating_count },
   ];
   const metrics = [
-    { label: "좋아요 표시한 작품", value: stats ? String(stats.like_count) : "–", accent: false },
-    { label: "남긴 평점", value: stats ? String(stats.rating_count) : "–", accent: true },
+    // 보라색 숫자 = 지금 보고 있는 탭 (Figma 220:2521 은 좋아요, 220:2672 는 평점)
+    { label: "좋아요 표시한 작품", value: stats ? String(stats.like_count) : "–", accent: active === "likes" },
+    { label: "남긴 평점", value: stats ? String(stats.rating_count) : "–", accent: active !== "likes" },
     { label: "나의 평균 평점", value: stats?.rating_average != null ? stats.rating_average.toFixed(1) : "–", accent: false },
   ];
 
