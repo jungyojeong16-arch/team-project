@@ -71,7 +71,7 @@ export function ProfileHeader({
         <dl className="flex shrink-0 items-center justify-around gap-4 md:gap-8">
           {metrics.map((m) => (
             <div key={m.label} className="flex w-[110px] flex-col-reverse items-center gap-[5px]">
-              <dt className="text-xs text-[#777580]">{m.label}</dt>
+              <dt className="break-keep text-center text-xs text-[#777580]">{m.label}</dt>
               <dd className={`text-[28px] font-bold tabular-nums ${m.accent ? "text-[#b99aff]" : "text-white"}`}>{m.value}</dd>
             </div>
           ))}
