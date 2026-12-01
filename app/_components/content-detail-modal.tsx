@@ -251,7 +251,7 @@ function ContentDetailModal({ movie, context, onClose }: { movie: Movie; context
             </div>
           )}
 
-          <p className="text-[11px] leading-[18px] text-[#aeb8c8]">각 OTT의 작품 검색 결과로 연결됩니다.</p>
+          <p className="text-[11px] leading-[18px] text-[#aeb8c8]">각 OTT의 작품 검색 결과로 연결됩니다. 디즈니+는 첫 화면으로 연결돼요.</p>
         </div>
 
         <p className="text-[11px] leading-[18px] text-[#aeb8c8]">시청에는 해당 OTT의 로그인 또는 이용권이 필요할 수 있어요.</p>
