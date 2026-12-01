@@ -525,6 +525,17 @@ class ContentDetailAndHomeFeedTests(APITestCase):
         self.assertEqual(set(res.data[0]), {"id", "title", "content_type", "release_year", "poster_url", "genres", "platforms"})
         self.assertEqual((res.data[0]["genres"], res.data[0]["platforms"]), (["드라마"], ["NETFLIX"]))
 
+    def test_search_in_series_order(self):
+        """검색 결과는 나온 해 순 → 해리 포터 1편부터 차례로, 같은 해는 숫자 크기대로 (12/1)"""
+        for title, year in [("해리 포터와 죽음의 성물 1", 2010), ("해리 포터와 마법사의 돌", 2001), ("해리 포터와 불의 잔", 2005),
+                            ("해리 포터와 비밀의 방", 2002), ("해리 포터 10", 2030), ("해리 포터 9", 2030), ("해리 포터 연도 없음", None)]:
+            Content.objects.create(title=title, content_type="movie", release_year=year)
+        res = self.client.get("/api/v1/contents/search/", {"q": "해리 포터"})
+        self.assertEqual([r["title"] for r in res.data], [
+            "해리 포터와 마법사의 돌", "해리 포터와 비밀의 방", "해리 포터와 불의 잔", "해리 포터와 죽음의 성물 1",
+            "해리 포터 9", "해리 포터 10", "해리 포터 연도 없음",
+        ])
+
     def test_search_limit_for_results_page(self):
         """엔터 → 검색 결과 화면: limit 로 20개보다 많이 (최대 100), 잘못된 값은 기본 20 (12/1)"""
         for i in range(25):

@@ -52,6 +52,8 @@ API 목록 (주소 앞에 /api/v1 이 붙음)
 
 로그인이 필요한 API 는 요청 헤더에  Authorization: Token <토큰>  을 붙입니다.
 """
+import re
+
 from django.core.cache import cache
 from django.db import connection, transaction
 from django.db.models import Count
@@ -228,6 +230,13 @@ SEARCH_LIMIT = 20  # 검색창 결과 창
 SEARCH_LIMIT_MAX = 100  # 엔터 → 검색 결과 화면 (12/1 정준교)
 
 
+def _search_order(content):
+    """검색 결과 순서: 나온 해 → 제목(숫자는 크기대로) — 해리 포터 1·2·3… 처럼 시리즈 순서로 (12/1 정준교).
+    해가 없는 작품은 맨 뒤"""
+    title = [int(part) if part.isdigit() else part for part in re.split(r"(\d+)", content.title)]
+    return (content.release_year is None, content.release_year or 0, title, content.id)
+
+
 def _content_or_404(content_id):
     content = contents_for_cards(m.Content.objects.filter(pk=content_id)).first()
     if content is None:
@@ -238,7 +247,8 @@ def _content_or_404(content_id):
 @api_view(["GET"])
 def content_search(request):
     """제목에 q 가 들어간 작품 최대 20개 (FR1). 2글자 미만이면 400.
-    limit=N (1~100): 검색창에서 엔터를 누르면 나오는 검색 결과 화면은 한 번에 더 많이 (12/1)"""
+    limit=N (1~100): 검색창에서 엔터를 누르면 나오는 검색 결과 화면은 한 번에 더 많이 (12/1)
+    고르기는 평가 많은 순(많으면 잘리므로), 보여 주는 순서는 나온 해 순 — 시리즈가 1편부터 차례로 (12/1)"""
     q = request.query_params.get("q", "").strip()
     if len(q) < 2:
         return Response({"q": ["두 글자 이상 입력해 주세요."]}, status=status.HTTP_400_BAD_REQUEST)
@@ -252,7 +262,7 @@ def content_search(request):
         .order_by("-rating_count", "id")
         .prefetch_related("genres", "contentplatform_set__platform")[:limit]
     )
-    return Response([content_brief(c) for c in rows])
+    return Response([content_brief(c) for c in sorted(rows, key=_search_order)])
 
 
 @api_view(["GET"])
