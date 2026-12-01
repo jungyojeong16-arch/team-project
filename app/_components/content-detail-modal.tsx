@@ -2,8 +2,10 @@
 
 import { useCallback, useEffect, useId, useState } from "react";
 import { AGE_GROUPS, AGE_GROUP_META, PLATFORM_STYLES, formatAgeRating, formatCount, recordWatch, type Movie, type Platform, type PlatformCode } from "../_lib/viewfit";
+import { fetchTrailerKey } from "../_lib/trailer";
 import { Modal } from "./modal";
 import { PlatformBadge } from "./platform-badge";
+import { TrailerPlayer } from "./trailer-player";
 
 /* ============================================================================
  * 4-1 작품 상세 · 공통 오버레이 (Figma "ViewFit 작품 상세 · 공통 오버레이" 375:1666,
@@ -14,6 +16,7 @@ import { PlatformBadge } from "./platform-badge";
  *
  * 어느 화면에서든:  openContentDetail(movie, "오늘의 통합 OTT랭킹 TOP 10 · 1위")
  * 팝업은 SiteShell 안의 <ContentDetailHost /> 가 띄웁니다 (로그인 창과 같은 방식).
+ * 맨 위: 작품 대표 이미지 → 공식 예고편이 바로 재생 (12/1 정준교 요청, 예고편이 없으면 이미지만. Figma 에는 없는 영역)
  * ========================================================================== */
 
 const OPEN_EVENT = "viewfit:content-detail";
@@ -81,6 +84,14 @@ function ContentDetailModal({ movie, context, onClose }: { movie: Movie; context
   const platforms = movie.platforms.slice(0, MAX_PLATFORMS);
   const [focused, setFocused] = useState<Platform | undefined>(platforms[0]);
   const [copied, setCopied] = useState(false);
+  const [trailerKey, setTrailerKey] = useState<string | null>(null);
+  const [trailerDone, setTrailerDone] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchTrailerKey(movie.id, controller.signal).then((key) => !controller.signal.aborted && setTrailerKey(key));
+    return () => controller.abort();
+  }, [movie.id]);
 
   const meta = [
     movie.release_year,
@@ -120,6 +131,25 @@ function ContentDetailModal({ movie, context, onClose }: { movie: Movie; context
       }
     >
       <div className="flex flex-col gap-5 pt-3">
+        {/* 대표 이미지 → 예고편 (12/1). 팝업을 연 것 자체가 클릭이라 소리 켜고 재생을 시도하고,
+            브라우저가 막으면 2.5초 뒤 플레이어를 보여 줘서 ▶ 를 직접 누를 수 있게 */}
+        {(movie.backdrop_url || trailerKey) && (
+          <div className="relative aspect-video w-full overflow-hidden rounded-[10px] bg-black">
+            {movie.backdrop_url && <img src={movie.backdrop_url} alt="" className="absolute inset-0 h-full w-full object-cover" />}
+            {trailerKey && !trailerDone && (
+              <TrailerPlayer
+                youtubeKey={trailerKey}
+                title={movie.title}
+                muted={false}
+                controls
+                revealAfterMs={2500}
+                onEnded={() => setTrailerDone(true)}
+                className="absolute inset-0"
+              />
+            )}
+          </div>
+        )}
+
         {/* 작품 제목 및 기본 정보 (375:1687) */}
         <div className="flex flex-col gap-2">
           {context && <p className="text-[11px] font-bold leading-[18px] text-[#f0abfc]">{context}</p>}
