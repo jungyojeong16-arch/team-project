@@ -826,6 +826,23 @@ class TotalRankingTests(APITestCase):
         self.assertEqual(top.score, Decimal("70.0"))  # 인기 1등(백분위 1.0) + 평점 없음(0)
         self.assertEqual(Ranking.objects.get(ranked_on="2026-11-20", rank=5).score, Decimal("0.0"))
 
+    def test_popularity_outside_list_is_fetched_one_by_one(self):
+        """12/1 — 인기 목록에 없는 작품(한국 작품·명작)은 작품 정보에서 인기도를 받아 인기도 0 으로 밀리지 않음"""
+        listed = {"A": 10, "B": 50, "C": 30, "D": 40}  # E 는 목록에 없음
+
+        def fake(path, **params):
+            if path == f"/movie/{self.c['E'].tmdb_id}":
+                return {"id": self.c["E"].tmdb_id, "popularity": 99}
+            kind = "movie" if path.endswith("/movie") else "series"
+            results = [{"id": self.c[n].tmdb_id, "popularity": p} for n, p in listed.items() if self.c[n].content_type == kind]
+            return {"page": 1, "total_pages": 1, "results": results}
+
+        out = StringIO()
+        with mock.patch("core.tmdb.get", side_effect=fake):
+            call_command("build_rankings", date="2026-11-20", stdout=out)
+        self.assertEqual(self.ranks("2026-11-20")["E"], 1)  # 목록 밖이었지만 인기도 99 → 1위
+        self.assertIn("작품마다 인기도 받는 중", out.getvalue())
+
     def test_score_formula_with_prior(self):
         """지수 = 70 × 인기 백분위 + 30 × 보정평점/5 — 평가 1개짜리는 전체 평균 쪽으로 당겨짐"""
         from .models import Ranking

@@ -39,7 +39,8 @@ def fetch_popularity(wanted, log=None):
     """{(작품유형, tmdb_id), …} → {(작품유형, tmdb_id): TMDB 인기도}
 
     import_tmdb 와 같은 '한국 OTT 인기 목록'을 앞에서부터 넘기며, 우리 DB 에 있는 작품을 다 찾으면 멈춤.
-    목록에서 못 찾은 작품은 결과에 없음 (= 인기도 가장 낮음).
+    목록 MAX_TMDB_PAGES 안에 없는 작품은 작품 정보(/movie/{id}·/tv/{id})에서 인기도를 하나씩 받음
+    (12/1 — 한국 작품·명작을 따로 모으면서 서버에서 136개가 인기도 0 으로 밀렸음). 그래도 못 받으면 결과에 없음 (= 인기도 가장 낮음).
     """
     found = {}
     for content_type in (m.ContentType.MOVIE, m.ContentType.SERIES):
@@ -54,8 +55,21 @@ def fetch_popularity(wanted, log=None):
                     found[(content_type, tid)] = float(item.get("popularity") or 0)
                     targets.discard(tid)
             page += 1
-        if log and targets:
-            log(f"  {content_type}: TMDB 인기 목록 {page - 1}페이지 안에 없는 작품 {len(targets)}개 → 인기도 가장 낮게")
+        if targets:
+            if log:
+                log(f"  {content_type}: TMDB 인기 목록 {page - 1}페이지 안에 없는 작품 {len(targets)}개 → 작품마다 인기도 받는 중…")
+            missing = 0
+            for tid in sorted(targets):
+                try:
+                    data = tmdb.get(f"/{tmdb.TMDB_KIND[content_type]}/{tid}", _retries=1, _timeout=8, language="ko-KR")
+                except tmdb.TmdbError:
+                    data = {}
+                if data.get("popularity") is None:
+                    missing += 1
+                else:
+                    found[(content_type, tid)] = float(data["popularity"])
+            if log and missing:
+                log(f"    인기도를 받지 못한 작품 {missing}개 → 인기도 가장 낮게")
     return found
 
 
