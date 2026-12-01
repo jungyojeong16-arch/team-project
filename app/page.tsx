@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { fetchHomeFeed, type HomeFeed, type Movie } from "./_lib/viewfit";
+import { fetchHomeFeed, getAgeAverage, type HomeFeed, type Movie } from "./_lib/viewfit";
 import { useAccount } from "./_lib/use-account";
 import { StartScreen } from "./_components/start-screen";
 import { SiteShell } from "./_components/site-shell";
@@ -57,12 +57,16 @@ export default function HomePage() {
 function HomeFeedView({ surveyDone }: { surveyDone: boolean }) {
   const { feed, error, retry } = useHomeFeed();
 
-  // 또래 추천 후보: 랭킹 + 교차 평점 작품 (6-2 API 가 생기면 그 결과로 바꿈)
-  const peerCandidates = useMemo<Movie[]>(() => {
+  // 또래가 극찬한 작품: 서버의 peer_picks(6-2 세대별 랭킹 내 연령대 1~10위, 12/1).
+  // 백엔드 없이 샘플 데이터로 볼 때만 랭킹 + 교차 평점 작품을 내 연령대 평균으로 정렬해서 대신 씀
+  const peerPicks = useMemo<Movie[]>(() => {
     if (!feed) return [];
+    if (feed.peer_picks) return feed.peer_picks;
+    const age = feed.user.age_group;
+    if (!age) return [];
     const unique = new Map<number, Movie>();
     [...feed.rankings.map((r) => r.movie), ...feed.cross_age_picks].forEach((m) => unique.set(m.id, m));
-    return [...unique.values()];
+    return [...unique.values()].sort((a, b) => getAgeAverage(b, age) - getAgeAverage(a, age)).slice(0, 10);
   }, [feed]);
 
   return (
@@ -86,8 +90,11 @@ function HomeFeedView({ surveyDone }: { surveyDone: boolean }) {
               <RecommendRow nickname={feed.user.nickname} movies={feed.recommendations ?? []} />
               <RankingTop10 items={feed.rankings} />
             </div>
-            <CrossAgePicks movies={feed.cross_age_picks} myAge={feed.user.age_group} />
-            {feed.user.age_group && <PeerPicks nickname={feed.user.nickname} myAge={feed.user.age_group} movies={peerCandidates} />}
+            {/* 평가가 부족하거나 연령대를 모르면 그 줄은 숨김 (PRD 0-4 5번) */}
+            {feed.cross_age_picks.length > 0 && <CrossAgePicks movies={feed.cross_age_picks} myAge={feed.user.age_group} />}
+            {feed.user.age_group && peerPicks.length > 0 && (
+              <PeerPicks nickname={feed.user.nickname} myAge={feed.user.age_group} movies={peerPicks} />
+            )}
           </div>
           {/* 7-2 재방문 추천 피드백 — 홈을 다 불러온 뒤 확인 */}
           <FeedbackModal />
