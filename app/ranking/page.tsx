@@ -103,7 +103,7 @@ export default function RankingPage() {
             <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#f0abfc]" />
             {data?.sample
               ? "화면 구성을 위한 샘플입니다. 작품명·순위·변동·지수·OTT 표기는 가상 예시이며, 실제 인기 순위나 서비스 제공 여부를 의미하지 않습니다."
-              : `ViewFit 지수는 TMDB 인기도 순위(70%)와 ViewFit 회원 평점(30%)으로 계산해요. 평가가 적은 작품은 전체 평균 쪽으로 보정합니다.${
+              : `ViewFit 지수는 인기(70%)와 ViewFit 회원 평점(30%)으로 계산해요. 인기는 TMDB 요즘 인기도와 누적 평가 수를 함께 보고 한국 작품에 가산점을 줘요. 평가가 적은 작품은 전체 평균 쪽으로 보정합니다.${
                   data?.ranked_on ? ` · ${formatRankedOn(data.ranked_on)} 집계` : ""
                 }`}
           </p>
