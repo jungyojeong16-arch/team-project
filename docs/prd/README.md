@@ -30,9 +30,9 @@
 | [1-2](1-2_login.md) | 웹 시작 화면·로그인·로그아웃 | 웹 시작 화면, 로그인 창 | member, authtoken | P1 (소셜 P2) | 11/16 | 정준교 | ✅ (소셜 로그인 P2 제외) |
 | [2-1](2-1_tmdb_import.md) | 작품 데이터 수집·시연 데이터 | (관리자 명령) | content, content_genre, content_platform, content_tpo | P1 | 11/18 | 홍준화 | 🟡 코드·실제 수집 ✅ · 정준교·홍준화 PC 수집 ✅ · OTT 바로가기 5개 ✅(넷플릭스·쿠팡플레이는 로그인 뒤 이어짐) · 디즈니+ 는 12/1 첫 화면으로 고침(이미 모은 DB 는 `import_tmdb --relink`) · 정재준 PC·서버 수집 ✅ |
 | [3-1](3-1_survey.md) | 맞춤 추천 설문 | 맞춤 추천 설문 | member, genre_preference, watch_history | P1 | 11/17 | 홍준화 | ✅ |
-| [4-1](4-1_search_detail.md) | 작품 검색·상세·OTT 바로가기 | 상단 검색창, 상세 정보·바로 보기 버튼 | content, content_platform, watch_history | P1 | 11/19 | 정재준 | 🟡 API·상세 팝업·상단 검색창(FR1·FR6)·검색·상세·바로 보기 확인 ✅ / 좋아요·별점(FR3) ⬜ |
-| [5-1](5-1_rating.md) | 평점 (작성·나의 평점·반영 결과) | 나의 평점, 평점 반영 결과 | rating, ranking | P1 | 11/25 | 정준교 | 🟡 11/24 API·별점 팝업·나의 평점·반영 결과 ✅ / 상세 팝업 연결(4-1 FR3) ⬜ · 화면 검수 ⬜ |
-| [5-2](5-2_like.md) | 좋아요 | 좋아요 표시한 작품 | content_like | P1 | 11/26 | 정준교 | ⬜ |
+| [4-1](4-1_search_detail.md) | 작품 검색·상세·OTT 바로가기 | 상단 검색창, 상세 정보·바로 보기 버튼 | content, content_platform, watch_history | P1 | 11/19 | 정재준 | 🟡 API·상세 팝업·상단 검색창(FR1·FR6)·검색·상세·바로 보기 확인 ✅ · 12/1 좋아요·별점(FR3) ✅(정준교, 5번과 같이) / 로그아웃 상태 확인 ⬜ |
+| [5-1](5-1_rating.md) | 평점 (작성·나의 평점·반영 결과) | 나의 평점, 평점 반영 결과 | rating, ranking | P1 | 11/25 | 정준교 | 🟡 11/24 API·별점 팝업·나의 평점·반영 결과 ✅ · 12/1 상세 팝업 별점 버튼 ✅ / 화면 검수 ⬜ |
+| [5-2](5-2_like.md) | 좋아요 | 좋아요 표시한 작품 | content_like | P1 | 11/26 | 정준교 | 🟡 12/1 API·하트(카드·상세 팝업)·좋아요 화면·목록 편집 ✅ / 프로필 최근 좋아요(FR5, 8-1) ⬜ · 화면 검수 ⬜ |
 | [6-1](6-1_total_ranking.md) | 통합 랭킹 | 통합 랭킹 | ranking | P1 | 11/20 | 정준교 | ✅ 11/21 (정준교 PC 확인 ✅ · 화면 검수 ⬜) |
 | [6-2](6-2_generation_ranking.md) | 세대별 랭킹 | 세대별 평점 | rating | P1 | 11/21 | 정준교 | ✅ 11/23 (정준교 PC 확인·화면 검수 ⬜) |
 | [7-1](7-1_tpo_recommend.md) | 맞춤 추천 (TPO·AI) | 맞춤 추천 | recommendation, content_tpo | P1 | 11/23~24 | 홍준화 | ✅ 11/19 (11/22 6-1과 합쳐 확인 · 화면 검수 ⬜ · 한 줄 이유는 문장 틀 — LLM은 D10 이후 · 11/25 정확도 확인 ② `recommend_accuracy` ✅, ③ 실제 사람 평가는 12/1~2) |
