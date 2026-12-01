@@ -168,17 +168,36 @@ def _videos(path):
     return data.get("results", [])
 
 
-def trailers(content_type, tmdb_id):
-    """작품의 YouTube 예고편 후보 목록 (없으면 []). 화면이 기다리므로 한 번만 짧게 시도.
+def needs_korean_captions(original_language, trailer_language):
+    """한국어 자막을 켤지 (12/1 정준교 — 한국 작품은 자막 없이, 외국 작품은 한국어 자막)
+    한국어 예고편은 외국 작품이라도 이미 한국어(더빙·자막 입힘)라서 켜지 않음"""
+    return original_language != "ko" and trailer_language != "ko"
+
+
+def trailer_info(content_type, tmdb_id):
+    """작품의 원래 언어 + YouTube 예고편 후보 목록 → {"original_language", "trailers": [{key, name, language, captions}]}
+    작품 정보와 예고편을 요청 1번으로 (append_to_response=videos). 화면이 기다리므로 한 번만 짧게 시도.
     시리즈는 작품 전체에 예고편이 없으면 시즌 1 예고편에서 찾음"""
     kind = TMDB_KIND[content_type]
-    picked = pick_trailers(_videos(f"/{kind}/{tmdb_id}/videos"))
+    data = get(
+        f"/{kind}/{tmdb_id}", _retries=1, _timeout=6, language="ko-KR",
+        append_to_response="videos", include_video_language=TRAILER_REQUEST_LANGS,
+    )
+    original = data.get("original_language")
+    picked = pick_trailers((data.get("videos") or {}).get("results", []))
     if not picked and content_type == "series":
         try:
             picked = pick_trailers(_videos(f"/tv/{tmdb_id}/season/1/videos"))
         except TmdbError:
             pass  # 시즌 정보가 없는 작품
-    return picked
+    for p in picked:
+        p["captions"] = needs_korean_captions(original, p["language"])
+    return {"original_language": original, "trailers": picked}
+
+
+def trailers(content_type, tmdb_id):
+    """예고편 후보 목록만 (없으면 [])"""
+    return trailer_info(content_type, tmdb_id)["trailers"]
 
 
 def trailer(content_type, tmdb_id):

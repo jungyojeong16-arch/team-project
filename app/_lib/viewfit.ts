@@ -620,12 +620,12 @@ export interface ContentBrief {
 
 export const SEARCH_MIN_LENGTH = 2;
 
-/** 제목으로 작품 찾기 (2글자 이상, 최대 20개). 백엔드가 없으면 샘플 작품에서 찾음 */
-export async function searchContents(query: string, signal?: AbortSignal): Promise<ContentBrief[]> {
+/** 제목으로 작품 찾기 (2글자 이상, 기본 최대 20개 — 검색 결과 화면은 limit 100). 백엔드가 없으면 샘플 작품에서 찾음 */
+export async function searchContents(query: string, signal?: AbortSignal, limit = 20): Promise<ContentBrief[]> {
   const q = query.trim();
   if (q.length < SEARCH_MIN_LENGTH) return [];
   if (API_BASE_URL) {
-    const res = await fetch(`${API_BASE_URL}/api/v1/contents/search/?q=${encodeURIComponent(q)}`, {
+    const res = await fetch(`${API_BASE_URL}/api/v1/contents/search/?q=${encodeURIComponent(q)}${limit !== 20 ? `&limit=${limit}` : ""}`, {
       signal,
       headers: { Accept: "application/json" },
     });
@@ -633,7 +633,7 @@ export async function searchContents(query: string, signal?: AbortSignal): Promi
     return res.json();
   }
   return MOCK_MOVIES.filter((m) => m.title.includes(q))
-    .slice(0, 20)
+    .slice(0, limit)
     .map((m) => ({
       id: m.id,
       title: m.title,

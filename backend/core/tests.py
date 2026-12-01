@@ -475,6 +475,35 @@ class SeedDemoTests(TestCase):
         with self.assertRaisesMessage(CommandError, "import_tmdb"):
             call_command("seed_demo", stdout=StringIO())
 
+    def test_ratings_follow_real_tmdb_rating(self):
+        """12/1 — 가상 평점은 실제 TMDB 평점을 바탕으로: 유명하고 평점 높은 작품은 평균이 높고 평가 수도 많음"""
+        from django.db.models import Avg, Count
+
+        contents = list(Content.objects.order_by("id"))
+        famous, flop = contents[:5], contents[5:10]
+        Content.objects.filter(pk__in=[c.pk for c in famous]).update(tmdb_rating=Decimal("8.6"), tmdb_vote_count=30000)
+        Content.objects.filter(pk__in=[c.pk for c in flop]).update(tmdb_rating=Decimal("4.0"), tmdb_vote_count=3000)
+        call_command("seed_demo", stdout=StringIO())
+
+        def stats(group):
+            return Rating.objects.filter(content__in=group).aggregate(avg=Avg("score"), n=Count("id"))
+
+        good, bad = stats(famous), stats(flop)
+        self.assertGreater(good["avg"], Decimal("3.9"))
+        self.assertLess(bad["avg"], Decimal("2.5"))
+        others = Rating.objects.exclude(content__in=famous + flop).count() / 35
+        self.assertGreater(good["n"] / 5, others)  # 유명한 작품이 다른 작품보다 더 많이 평가됨
+
+    def test_base_score(self):
+        from types import SimpleNamespace
+
+        from .management.commands.seed_demo import base_score
+
+        self.assertAlmostEqual(base_score(SimpleNamespace(tmdb_rating=Decimal("8.4"), tmdb_vote_count=30000)), 4.2, places=2)
+        self.assertAlmostEqual(base_score(SimpleNamespace(tmdb_rating=None, tmdb_vote_count=0)), 3.25)
+        # 평가 2개뿐인 10점은 믿기 어려워 6.5 쪽으로
+        self.assertLess(base_score(SimpleNamespace(tmdb_rating=Decimal("10.0"), tmdb_vote_count=2)), 3.5)
+
     def test_ratings_per_member_grow_with_contents(self):
         """작품이 200개보다 많으면 회원 1명이 평가하는 작품 수도 비율만큼 (작품마다 평점 수 유지)"""
         from .management.commands.seed_demo import ratings_range
@@ -524,6 +553,28 @@ class ContentDetailAndHomeFeedTests(APITestCase):
         self.assertEqual([r["title"] for r in res.data], ["가족 드라마"])
         self.assertEqual(set(res.data[0]), {"id", "title", "content_type", "release_year", "poster_url", "genres", "platforms"})
         self.assertEqual((res.data[0]["genres"], res.data[0]["platforms"]), (["드라마"], ["NETFLIX"]))
+
+    def test_search_in_series_order(self):
+        """검색 결과는 나온 해 순 → 해리 포터 1편부터 차례로, 같은 해는 숫자 크기대로 (12/1)"""
+        for title, year in [("해리 포터와 죽음의 성물 1", 2010), ("해리 포터와 마법사의 돌", 2001), ("해리 포터와 불의 잔", 2005),
+                            ("해리 포터와 비밀의 방", 2002), ("해리 포터 10", 2030), ("해리 포터 9", 2030), ("해리 포터 연도 없음", None)]:
+            Content.objects.create(title=title, content_type="movie", release_year=year)
+        res = self.client.get("/api/v1/contents/search/", {"q": "해리 포터"})
+        self.assertEqual([r["title"] for r in res.data], [
+            "해리 포터와 마법사의 돌", "해리 포터와 비밀의 방", "해리 포터와 불의 잔", "해리 포터와 죽음의 성물 1",
+            "해리 포터 9", "해리 포터 10", "해리 포터 연도 없음",
+        ])
+
+    def test_search_limit_for_results_page(self):
+        """엔터 → 검색 결과 화면: limit 로 20개보다 많이 (최대 100), 잘못된 값은 기본 20 (12/1)"""
+        for i in range(25):
+            Content.objects.create(title=f"해리 포터 {i}", content_type="movie")
+        url = "/api/v1/contents/search/"
+        self.assertEqual(len(self.client.get(url, {"q": "해리 포터"}).data), 20)
+        self.assertEqual(len(self.client.get(url, {"q": "해리 포터", "limit": 100}).data), 25)
+        self.assertEqual(len(self.client.get(url, {"q": "해리 포터", "limit": 5}).data), 5)
+        self.assertEqual(len(self.client.get(url, {"q": "해리 포터", "limit": "x"}).data), 20)
+        self.assertEqual(len(self.client.get(url, {"q": "해리 포터", "limit": 0}).data), 1)
 
     def test_detail_has_card_fields_and_my(self):
         res = self.client.get(f"/api/v1/contents/{self.drama.id}/")
@@ -1864,28 +1915,46 @@ class TrailerTests(APITestCase):
 
         def fake(path, **params):
             calls.append((path, params))
-            return {"results": [self.video("abc123", lang="en"), self.video("teaser", type_="Teaser")]}
+            return {"original_language": "en", "videos": {"results": [self.video("abc123", lang="en"), self.video("teaser", type_="Teaser")]}}
 
         url = f"/api/v1/contents/{self.series.id}/trailer/"
         with mock.patch("core.tmdb.get", side_effect=fake):
             res = self.client.get(url)
             self.assertEqual(res.status_code, 200, res.data)
-            self.assertEqual(res.data, {"youtube_key": "abc123", "youtube_keys": ["abc123", "teaser"], "name": "abc123", "language": "en"})
+            self.assertEqual(res.data, {
+                "youtube_key": "abc123", "youtube_keys": ["abc123", "teaser"], "name": "abc123", "language": "en",
+                "original_language": "en",
+                # 외국 작품: 영어 예고편은 한국어 자막 켬, 한국어 예고편(이미 한국어)은 끔
+                "trailers": [{"key": "abc123", "language": "en", "captions": True}, {"key": "teaser", "language": "ko", "captions": False}],
+            })
             self.client.get(url)  # 두 번째는 기억한 값
         self.assertEqual(len(calls), 1)
-        self.assertEqual(calls[0][0], "/tv/45140/videos")  # 시리즈 → TMDB tv
+        self.assertEqual(calls[0][0], "/tv/45140")  # 시리즈 → TMDB tv, 작품 정보 + 예고편을 요청 1번으로
+        self.assertEqual(calls[0][1]["append_to_response"], "videos")
         self.assertEqual(calls[0][1]["_retries"], 1)  # 화면이 기다리니 한 번만
+
+    def test_korean_work_has_no_captions(self):
+        """한국 작품은 영어 예고편이어도 자막 없이 (12/1)"""
+        from . import tmdb
+
+        fake = {"original_language": "ko", "videos": {"results": [self.video("ko1"), self.video("en1", lang="en")]}}
+        with mock.patch("core.tmdb.get", return_value=fake):
+            res = self.client.get(f"/api/v1/contents/{self.series.id}/trailer/")
+        self.assertEqual([t["captions"] for t in res.data["trailers"]], [False, False])
+        self.assertTrue(tmdb.needs_korean_captions("ja", "ja"))  # 일본 애니 + 일본어 예고편 → 한국어 자막
+        self.assertFalse(tmdb.needs_korean_captions("en", "ko"))  # 외국 작품의 한국어 예고편 → 이미 한국어
 
     def test_series_falls_back_to_season_one(self):
         def fake(path, **params):
-            if path == "/tv/45140/videos":
-                return {"results": [self.video("opening", type_="Opening Credits")]}
+            if path == "/tv/45140":
+                return {"original_language": "ja", "videos": {"results": [self.video("opening", type_="Opening Credits")]}}
             return {"results": [self.video("s1", lang="ja")]}
 
         with mock.patch("core.tmdb.get", side_effect=fake) as get:
             res = self.client.get(f"/api/v1/contents/{self.series.id}/trailer/")
         self.assertEqual(res.data["youtube_key"], "s1")
-        self.assertEqual([c.args[0] for c in get.call_args_list], ["/tv/45140/videos", "/tv/45140/season/1/videos"])
+        self.assertTrue(res.data["trailers"][0]["captions"])
+        self.assertEqual([c.args[0] for c in get.call_args_list], ["/tv/45140", "/tv/45140/season/1/videos"])
 
     def test_api_without_trailer_or_on_error(self):
         from . import tmdb

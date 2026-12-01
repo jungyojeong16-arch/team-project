@@ -2,42 +2,66 @@
 
 import { Volume2, VolumeX } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { wantsKoreanCaptions } from "../_lib/trailer";
 
 /* ============================================================================
  * 12/1 예고편 플레이어 (YouTube) — 홈 오늘의 추천(0-4)·작품 상세 팝업(4-1)이 같이 씀
  *
  *  <TrailerPlayer youtubeKey muted onPlaying onEnded onError />
  *   - 예고편만 보여 줌: 재생 막대·건너뛰기·일시정지 없음, 영상을 눌러도 아무 일 없음, 키보드 조작 없음 (12/1 정준교 요청)
- *   - YouTube 가 영상 위에 그리는 제목·채널(위), 로고·"동영상 더보기"(아래), 가운데 ‖ 표시는 끌 수 있는 설정이 없음 (12/1 정준교 요청)
- *     → "시간으로 숨기기": 이 표시는 재생을 시작할 때 몇 초만 보이므로, 재생이 시작되고 REVEAL_MS 뒤에 보이게 함 (그 전엔 대표 이미지)
- *     → 남은 띠 끝부분만 위아래 CROP_PX 씩 상자 밖으로 (처음엔 110px 를 잘라 영상이 많이 잘려서 줄임)
- *     서버에서 실제 YouTube 로 보고 표시가 남으면 두 숫자만 조정
+ *   - 영상 전체를 그대로 보여 줌 (12/1 정준교 — "어차피 YouTube 영상이니 자르지 말고 다 보여 주기").
+ *     예전에는 YouTube 제목·로고 표시를 숨기려고 위아래를 자르고(CROP_PX) 재생 3초 뒤에 보였는데(REVEAL_MS) 둘 다 0 으로.
+ *     YouTube 표시를 가리지 않으므로 퍼가기 규칙에도 맞음. 홈은 상자가 16:9 보다 납작해서 꽉 채우느라 위아래가 조금 잘림
+ *   - 자막: 외국 작품은 한국어 자막을 켜고(YouTube 에 한국어 자막이 있을 때), 한국 작품·한국어 예고편은 끔 (captions)
+ *   - revealMs(재생 뒤 숨기는 시간)·minHiddenMs(처음 나타난 뒤 최소로 숨기는 시간)를 화면마다 바꿀 수 있음
+ *     홈은 미리 불러와 숨긴 채 재생 → 2초에 보이기 (12/1 정준교 — 머문 뒤 불러오면 4~5초 걸려서)
+ *   - onVisible: 영상이 실제로 보이기 시작할 때 (소리 버튼을 이때 보여 주기)
  *   - 끝나면 onEnded, 재생할 수 없는 영상(퍼가기 금지·삭제)이면 onError → 부모가 다음 후보나 대표 이미지로
  *   - 소리: muted 를 바꾸면 그대로 켜고 끔. 소리 끔으로 바꿀 때는 재생도 다시 시도(소리 있는 자동 재생이 막혔을 때)
  *   - YouTube 스크립트를 따로 불러오지 않고 postMessage 로 명령·상태를 주고받음
  * ========================================================================== */
 
 const YT_ORIGINS = ["https://www.youtube-nocookie.com", "https://www.youtube.com"];
-/** 위아래로 상자 밖에 숨길 높이(px). 영상 가장자리가 덜 잘리게 조금만 (예전 110) */
-const CROP_PX = 30;
-/** 재생이 시작되고 이만큼 뒤에 보이기 — 시작할 때 뜨는 YouTube 제목·로고·‖ 표시가 사라진 뒤 */
-const REVEAL_MS = 3000;
+/** 위아래로 상자 밖에 숨길 높이(px). 12/1 자르지 않기로 → 0 (예전 110 → 30) */
+const CROP_PX = 0;
+/** 재생이 시작되고 이만큼 뒤에 보이기. 12/1 YouTube 표시를 숨기지 않기로 → 0 (예전 1200 → 3000) */
+const REVEAL_MS = 0;
 
 type Props = {
   youtubeKey: string;
   title: string;
   muted: boolean;
+  /** 한국어 자막 켜기 (기본: 서버가 알려 준 값 — 외국 작품이면 켬) */
+  captions?: boolean;
+  /** 재생이 시작되고 이만큼 뒤에 보이기 (기본 REVEAL_MS) */
+  revealMs?: number;
+  /** 이 부품이 나타나고 적어도 이만큼은 숨겨 두기 (기본 0) */
+  minHiddenMs?: number;
   onPlaying?: () => void;
+  onVisible?: () => void;
   onEnded?: () => void;
   onError?: () => void;
   className?: string;
 };
 
-export function TrailerPlayer({ youtubeKey, title, muted, onPlaying, onEnded, onError, className = "" }: Props) {
+export function TrailerPlayer({
+  youtubeKey,
+  title,
+  muted,
+  captions,
+  revealMs = REVEAL_MS,
+  minHiddenMs = 0,
+  onPlaying,
+  onVisible,
+  onEnded,
+  onError,
+  className = "",
+}: Props) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [visible, setVisible] = useState(false);
-  const callbacks = useRef({ onPlaying, onEnded, onError });
-  callbacks.current = { onPlaying, onEnded, onError };
+  const callbacks = useRef({ onPlaying, onVisible, onEnded, onError, revealMs, minHiddenMs });
+  callbacks.current = { onPlaying, onVisible, onEnded, onError, revealMs, minHiddenMs };
+  const mountedAt = useRef(0);
   // 처음 주소의 mute= 값 (바뀌어도 주소는 그대로 두고 명령으로 바꿈 — 주소가 바뀌면 처음부터 다시 재생됨)
   const [initialMuted] = useState(muted);
   const revealTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -52,6 +76,7 @@ export function TrailerPlayer({ youtubeKey, title, muted, onPlaying, onEnded, on
   }, [muted, send]);
 
   useEffect(() => {
+    mountedAt.current = Date.now();
     const onMessage = (e: MessageEvent) => {
       if (!YT_ORIGINS.includes(e.origin) || e.source !== frame.current?.contentWindow) return;
       let data: { event?: string; info?: unknown };
@@ -71,7 +96,14 @@ export function TrailerPlayer({ youtubeKey, title, muted, onPlaying, onEnded, on
             ? (data.info as { playerState?: number }).playerState
             : undefined;
       if (state === 1) {
-        if (!revealTimer.current) revealTimer.current = setTimeout(() => setVisible(true), REVEAL_MS);
+        if (!revealTimer.current) {
+          const { revealMs: after, minHiddenMs: atLeast } = callbacks.current;
+          const delay = Math.max(after, atLeast - (Date.now() - mountedAt.current));
+          revealTimer.current = setTimeout(() => {
+            setVisible(true);
+            callbacks.current.onVisible?.();
+          }, delay);
+        }
         callbacks.current.onPlaying?.();
       } else if (state === 0) {
         callbacks.current.onEnded?.();
@@ -93,6 +125,9 @@ export function TrailerPlayer({ youtubeKey, title, muted, onPlaying, onEnded, on
     playsinline: "1",
     rel: "0",
     iv_load_policy: "3",
+    ...((captions ?? wantsKoreanCaptions(youtubeKey))
+      ? { cc_load_policy: "1", cc_lang_pref: "ko", hl: "ko" } // 자막 켜고 한국어로
+      : {}),
     enablejsapi: "1",
     origin: typeof window === "undefined" ? "" : window.location.origin,
   });

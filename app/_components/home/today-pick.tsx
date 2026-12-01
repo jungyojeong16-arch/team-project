@@ -21,6 +21,8 @@ import { MuteToggle, TrailerPlayer } from "../trailer-player";
 /* ============================================================================
  * 0-4 홈 ① 오늘의 추천 (Figma Home Feed "Hero (TPO)" 9:6 — 높이 720)
  * 배경: 작품 대표 이미지(backdrop_url) → 화면에 2초 머물면 공식 예고편(소리 끔, 오른쪽 아래 소리 버튼)이 이어서 재생
+ *       예고편은 화면에 들어오자마자 숨긴 채 불러와 재생하고, 2초에 보임 (12/1 정준교 — 머문 뒤 불러오면 늦어서)
+ *       영상은 자르지 않고 YouTube 표시도 그대로, 외국 작품은 한국어 자막 (12/1)
  *       끝나면 다시 대표 이미지. 예고편·이미지가 없으면 Figma 처럼 깊은 바다 빛 번짐 (12/1 정준교 요청 — 넷플릭스 방식)
  *       화면에서 벗어나거나(스크롤·다른 탭) 상세 팝업을 열면 멈춤
  * 데이터 연결: 7-1 맞춤 추천 — 추천 1위 작품 + 한 줄 문구
@@ -31,8 +33,10 @@ function Glow({ className, color }: { className: string; color: string }) {
   return <div aria-hidden className={`absolute rounded-full blur-[90px] ${className}`} style={{ background: `radial-gradient(closest-side, ${color}, transparent)` }} />;
 }
 
-/** 화면에 이만큼 머물면 예고편 시작 (ms) */
+/** 화면에 이만큼 머물면 예고편이 보임 (ms) */
 const DWELL_MS = 2000; // 12/1 정준교 요청 4초 → 2초
+/** 재생이 시작되고 이만큼 뒤에 보이기 (12/1 YouTube 표시를 숨기지 않기로 → 0) */
+const HERO_REVEAL_MS = 0;
 
 /** 대표 이미지 → 머물면 예고편 → 끝나면 대표 이미지 */
 function useHeroTrailer(movieId: number, section: RefObject<HTMLElement | null>) {
@@ -42,7 +46,7 @@ function useHeroTrailer(movieId: number, section: RefObject<HTMLElement | null>)
   const [keys, setKeys] = useState<string[]>([]);
   const [index, setIndex] = useState(0); // 퍼가기 금지 등으로 안 나오면 다음 후보
   const [ended, setEnded] = useState(false);
-  const [playing, setPlaying] = useState(false);
+  const [playing, setPlaying] = useState(false); // 영상이 보이는 중 (소리 버튼)
   const [muted, setMuted] = useState(true);
 
   useEffect(() => {
@@ -79,18 +83,14 @@ function useHeroTrailer(movieId: number, section: RefObject<HTMLElement | null>)
       return;
     }
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return; // 움직임 줄이기 설정이면 이미지만
+    // 바로 불러와 숨긴 채 재생 → TrailerPlayer 의 minHiddenMs(DWELL_MS) 가 지나야 보임
     const controller = new AbortController();
-    const timer = setTimeout(() => {
-      fetchTrailerKeys(movieId, controller.signal).then((found) => {
-        if (controller.signal.aborted) return;
-        setIndex(0);
-        setKeys(found);
-      });
-    }, DWELL_MS);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
+    fetchTrailerKeys(movieId, controller.signal).then((found) => {
+      if (controller.signal.aborted) return;
+      setIndex(0);
+      setKeys(found);
+    });
+    return () => controller.abort();
   }, [canPlay, movieId]);
 
   return {
@@ -98,7 +98,7 @@ function useHeroTrailer(movieId: number, section: RefObject<HTMLElement | null>)
     playing,
     muted,
     toggleMute: () => setMuted((m) => !m),
-    onPlaying: () => setPlaying(true),
+    onVisible: () => setPlaying(true),
     onEnded: () => {
       setPlaying(false);
       setEnded(true);
@@ -137,7 +137,9 @@ export function TodayPick({ hero, user, tpo }: { hero: HeroCuration; user: UserP
           youtubeKey={trailer.youtubeKey}
           title={movie.title}
           muted={trailer.muted}
-          onPlaying={trailer.onPlaying}
+          revealMs={HERO_REVEAL_MS}
+          minHiddenMs={DWELL_MS}
+          onVisible={trailer.onVisible}
           onEnded={trailer.onEnded}
           onError={trailer.onError}
           className="absolute inset-0"

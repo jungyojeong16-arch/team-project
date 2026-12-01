@@ -52,6 +52,8 @@ API 목록 (주소 앞에 /api/v1 이 붙음)
 
 로그인이 필요한 API 는 요청 헤더에  Authorization: Token <토큰>  을 붙입니다.
 """
+import re
+
 from django.core.cache import cache
 from django.db import connection, transaction
 from django.db.models import Count
@@ -224,7 +226,15 @@ def save_survey(request):
 # 4-1 작품 검색 · 상세 · OTT 바로가기 (백엔드 — 화면은 정재준)
 # -----------------------------------------------------------------------------
 
-SEARCH_LIMIT = 20
+SEARCH_LIMIT = 20  # 검색창 결과 창
+SEARCH_LIMIT_MAX = 100  # 엔터 → 검색 결과 화면 (12/1 정준교)
+
+
+def _search_order(content):
+    """검색 결과 순서: 나온 해 → 제목(숫자는 크기대로) — 해리 포터 1·2·3… 처럼 시리즈 순서로 (12/1 정준교).
+    해가 없는 작품은 맨 뒤"""
+    title = [int(part) if part.isdigit() else part for part in re.split(r"(\d+)", content.title)]
+    return (content.release_year is None, content.release_year or 0, title, content.id)
 
 
 def _content_or_404(content_id):
@@ -236,17 +246,23 @@ def _content_or_404(content_id):
 
 @api_view(["GET"])
 def content_search(request):
-    """제목에 q 가 들어간 작품 최대 20개 (FR1). 2글자 미만이면 400."""
+    """제목에 q 가 들어간 작품 최대 20개 (FR1). 2글자 미만이면 400.
+    limit=N (1~100): 검색창에서 엔터를 누르면 나오는 검색 결과 화면은 한 번에 더 많이 (12/1)
+    고르기는 평가 많은 순(많으면 잘리므로), 보여 주는 순서는 나온 해 순 — 시리즈가 1편부터 차례로 (12/1)"""
     q = request.query_params.get("q", "").strip()
     if len(q) < 2:
         return Response({"q": ["두 글자 이상 입력해 주세요."]}, status=status.HTTP_400_BAD_REQUEST)
+    try:
+        limit = min(max(int(request.query_params.get("limit", SEARCH_LIMIT)), 1), SEARCH_LIMIT_MAX)
+    except ValueError:
+        limit = SEARCH_LIMIT
     rows = (
         m.Content.objects.filter(title__icontains=q)
         .annotate(rating_count=Count("ratings"))
         .order_by("-rating_count", "id")
-        .prefetch_related("genres", "contentplatform_set__platform")[:SEARCH_LIMIT]
+        .prefetch_related("genres", "contentplatform_set__platform")[:limit]
     )
-    return Response([content_brief(c) for c in rows])
+    return Response([content_brief(c) for c in sorted(rows, key=_search_order)])
 
 
 @api_view(["GET"])
@@ -273,27 +289,37 @@ TRAILER_CACHE_SECONDS = 60 * 60 * 24  # 예고편은 자주 안 바뀌어서 하
 def content_trailer(request, content_id):
     """작품의 YouTube 공식 예고편 (12/1 — 홈 오늘의 추천·작품 상세 팝업).
 
-    {youtube_key: 첫 후보, youtube_keys: [후보 최대 5개], name, language}
-    DB 에 저장하지 않고 TMDB videos 에서 찾아 하루 동안 기억함. TMDB 실패·키 없음·예고편 없음 → youtube_key null (화면은 대표 이미지만)
+    {youtube_key: 첫 후보, youtube_keys: [후보 최대 5개], name, language,
+     original_language: 작품 원래 언어, trailers: [{key, language, captions}]}
+    captions = 한국어 자막을 켤지 (한국 작품·한국어 예고편은 끔, 외국 작품은 켬 — 12/1 정준교)
+    DB 에 저장하지 않고 TMDB 에서 찾아 하루 동안 기억함. TMDB 실패·키 없음·예고편 없음 → youtube_key null (화면은 대표 이미지만)
     화면은 첫 후보가 퍼가기 금지 등으로 안 나오면 다음 후보로 넘어감
     """
     content = m.Content.objects.filter(pk=content_id).only("id", "tmdb_id", "content_type").first()
     if content is None:
         raise NotFound("작품을 찾을 수 없어요.")
-    empty = {"youtube_key": None, "youtube_keys": [], "name": "", "language": None}
+    empty = {"youtube_key": None, "youtube_keys": [], "name": "", "language": None, "original_language": None, "trailers": []}
     if not content.tmdb_id:
         return Response(empty)
-    cache_key = f"trailers:{content.content_type}:{content.tmdb_id}"
+    cache_key = f"trailers:v2:{content.content_type}:{content.tmdb_id}"  # v2: 자막 정보 추가 (12/1)
     found = cache.get(cache_key)
     if found is None:
         try:
-            picked = tmdb.trailers(content.content_type, content.tmdb_id)
+            info = tmdb.trailer_info(content.content_type, content.tmdb_id)
         except tmdb.TmdbError:
             return Response(empty)  # 잠깐 실패한 것은 기억하지 않음 (다음에 다시 시도)
+        picked = info["trailers"]
         found = (
-            {"youtube_key": picked[0]["key"], "youtube_keys": [p["key"] for p in picked], "name": picked[0]["name"], "language": picked[0]["language"]}
+            {
+                "youtube_key": picked[0]["key"],
+                "youtube_keys": [p["key"] for p in picked],
+                "name": picked[0]["name"],
+                "language": picked[0]["language"],
+                "original_language": info["original_language"],
+                "trailers": [{"key": p["key"], "language": p["language"], "captions": p["captions"]} for p in picked],
+            }
             if picked
-            else empty
+            else {**empty, "original_language": info["original_language"]}
         )
         cache.set(cache_key, found, TRAILER_CACHE_SECONDS)
     return Response(found)

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Bell, Search, User } from "lucide-react";
 import { NAV_LINKS } from "../_lib/catalog";
@@ -19,10 +19,12 @@ import { SearchResults } from "./search-results";
  *   variant="default" Figma 통합 랭킹 Header 144:6422
  *                     로고 · 메뉴(간격 36, 지금 페이지 밑줄) ……… 검색창 · 알림 · 프로필 (아래 테두리)
  * 로그인 안 했으면 프로필 자리에 [로그인] [회원가입]
+ * 검색창: 입력하면 결과 창(최대 20개), 엔터 → 검색 결과 화면 /search?q= (12/1 정준교 — 한 눈에 다 보기)
  * ========================================================================== */
 
 export function SiteHeader({ variant = "default", onSearch }: { variant?: "home" | "default"; onSearch?: (query: string) => void }) {
   const pathname = usePathname();
+  const router = useRouter();
   const { account } = useAccount();
   const [menuOpen, setMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
@@ -46,6 +48,16 @@ export function SiteHeader({ variant = "default", onSearch }: { variant?: "home"
     if (searchOpen) searchRef.current?.focus();
   }, [searchOpen]);
 
+  // 검색 결과 화면에서는 검색창에 그 검색어를 그대로 (결과 창은 열지 않음)
+  const keepClosed = useRef(false);
+  useEffect(() => {
+    if (pathname !== "/search") return;
+    const q = new URLSearchParams(window.location.search).get("q") ?? "";
+    if (q.trim().length < 2) return;
+    keepClosed.current = true;
+    setQuery(q);
+  }, [pathname]);
+
   useEffect(() => {
     const q = query.trim();
     if (q.length < 2) {
@@ -55,6 +67,10 @@ export function SiteHeader({ variant = "default", onSearch }: { variant?: "home"
       return;
     }
 
+    if (keepClosed.current) {
+      keepClosed.current = false;
+      return;
+    }
     setResultOpen(true);
     setSearchLoading(true);
     const controller = new AbortController();
@@ -107,7 +123,10 @@ export function SiteHeader({ variant = "default", onSearch }: { variant?: "home"
     e.preventDefault();
     const q = query.trim();
     if (q.length < 2) return;
-    onSearch?.(q);
+    setResultOpen(false);
+    searchRef.current?.blur();
+    if (onSearch) onSearch(q);
+    else router.push(`/search?q=${encodeURIComponent(q)}`);
   };
 
   const searchBox = (
