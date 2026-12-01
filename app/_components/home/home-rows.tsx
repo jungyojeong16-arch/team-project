@@ -1,6 +1,7 @@
 import { Flame, Sparkles, Star, Users } from "lucide-react";
 import { AGE_GROUPS, AGE_GROUP_META, getAgeAverage, type AgeGroup, type Movie, type RankingItem } from "../../_lib/viewfit";
 import { openContentDetail } from "../content-detail-modal";
+import { LikeButton } from "../like-button";
 import { ContentRow } from "../content-row";
 import { PosterCard, RankChange } from "../poster-card";
 
@@ -24,7 +25,7 @@ export function RecommendRow({ nickname, movies }: { nickname: string; movies: M
   return (
     <ContentRow title={`${nickname}님 맞춤 추천작품`} icon={<Flame className="h-5 w-5 text-rose-500 md:h-6 md:w-6" />} seeAllHref="/recommend">
       {movies.map((movie, i) => (
-        <PosterCard key={movie.id} rank={i + 1} title={movie.title} posterUrl={movie.poster_url} platforms={codes(movie)} stat={ratingStat(movie)} onClick={openDetail(movie, `${nickname}님 맞춤 추천작품 · ${i + 1}위`)} />
+        <PosterCard key={movie.id} rank={i + 1} title={movie.title} posterUrl={movie.poster_url} platforms={codes(movie)} stat={ratingStat(movie)} topRight={<LikeButton contentId={movie.id} title={movie.title} />} onClick={openDetail(movie, `${nickname}님 맞춤 추천작품 · ${i + 1}위`)} />
       ))}
     </ContentRow>
   );
@@ -48,6 +49,7 @@ export function RankingTop10({ items }: { items: RankingItem[] }) {
           platforms={codes(item.movie)}
           stat={ratingStat(item.movie)}
           trailing={<RankChange change={item.rank_change} isNew={item.is_new} />}
+          topRight={<LikeButton contentId={item.movie.id} title={item.movie.title} />}
           onClick={openDetail(item.movie, `오늘의 통합 OTT랭킹 TOP 10 · ${item.rank}위`)}
         />
       ))}
@@ -105,6 +107,7 @@ function CrossAgeCard({ movie, highlightAge, context }: { movie: Movie; highligh
       platforms={codes(movie).slice(0, 1)}
       stat={`${movie.release_year} · ${movie.genres.map((g) => g.name).join(" · ")}`}
       hoverOverlay={<CrossAgeOverlay movie={movie} highlightAge={highlightAge} />}
+      topRight={<LikeButton contentId={movie.id} title={movie.title} />}
       onClick={openDetail(movie, context)}
     />
   );

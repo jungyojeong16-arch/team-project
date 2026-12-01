@@ -1,10 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useId, useState } from "react";
-import { AGE_GROUPS, AGE_GROUP_META, PLATFORM_STYLES, SCROLLBAR_HIDE, formatAgeRating, formatCount, recordWatch, type Movie, type Platform, type PlatformCode } from "../_lib/viewfit";
+import { Star } from "lucide-react";
+import { API_BASE_URL, AGE_GROUPS, AGE_GROUP_META, PLATFORM_STYLES, SCROLLBAR_HIDE, authHeader, fetchContent, formatAgeRating, formatCount, recordWatch, type Movie, type Platform, type PlatformCode } from "../_lib/viewfit";
 import { fetchTrailerKeys } from "../_lib/trailer";
 import { Modal } from "./modal";
 import { PlatformBadge } from "./platform-badge";
+import { LikeButton } from "./like-button";
+import { openLoginModal } from "./login-modal";
+import { RatingDialog } from "./star-input";
 import { MuteToggle, TrailerPlayer } from "./trailer-player";
 
 /* ============================================================================
@@ -16,6 +20,7 @@ import { MuteToggle, TrailerPlayer } from "./trailer-player";
  *
  * 어느 화면에서든:  openContentDetail(movie, "오늘의 통합 OTT랭킹 TOP 10 · 1위")
  * 팝업은 SiteShell 안의 <ContentDetailHost /> 가 띄웁니다 (로그인 창과 같은 방식).
+ * 제목 아래: [♡ 좋아요](5-2) [★ 별점 남기기 / 내 평점 수정](5-1) — 4-1 FR3 (12/1 정준교, 5번과 같이)
  * 맨 위: 작품 대표 이미지 → 공식 예고편이 바로 재생 (12/1 정준교 요청, 예고편이 없으면 이미지만. Figma 에는 없는 영역)
  *   예고편만 보여 줌 — 재생 막대·건너뛰기 없음, 오른쪽 아래 소리 버튼만. 팝업 오른쪽 스크롤 막대는 숨김(스크롤은 됨)
  * ========================================================================== */
@@ -90,6 +95,21 @@ function ContentDetailModal({ movie, context, onClose }: { movie: Movie; context
   const [trailerDone, setTrailerDone] = useState(false);
   const [trailerPlaying, setTrailerPlaying] = useState(false);
   const [muted, setMuted] = useState(false); // 팝업을 연 것 자체가 클릭이라 소리 켜고 시작
+  const [myRating, setMyRating] = useState<{ score: number | null; comment: string } | null>(null);
+  const [rateOpen, setRateOpen] = useState(false);
+
+  // 내 평점 (로그인했을 때만) — 카드에서 넘어온 작품 정보에는 내 평점이 없어서 상세 API 로 한 번 더 받음
+  useEffect(() => {
+    if (!API_BASE_URL || !authHeader().Authorization) return;
+    const controller = new AbortController();
+    fetchContent(movie.id, controller.signal)
+      .then((detail) => {
+        const my = (detail as Movie & { my?: { score: number | null; comment?: string } | null }).my;
+        if (!controller.signal.aborted && my) setMyRating({ score: my.score, comment: my.comment ?? "" });
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [movie.id]);
   const trailerKey = trailerDone ? null : (trailerKeys[trailerIndex] ?? null);
 
   useEffect(() => {
@@ -180,6 +200,25 @@ function ContentDetailModal({ movie, context, onClose }: { movie: Movie; context
           <p className="text-xs leading-5 text-[#b8c0cf]">{meta.join(" · ")}</p>
         </div>
 
+        {/* 좋아요·별점 (4-1 FR3 → 5-2·5-1) */}
+        {API_BASE_URL && (
+          <div className="flex flex-wrap items-center gap-2">
+            <LikeButton contentId={movie.id} title={movie.title} variant="pill" />
+            <button
+              type="button"
+              onClick={() => (authHeader().Authorization ? setRateOpen(true) : openLoginModal())}
+              className={`inline-flex h-10 items-center gap-2 rounded-md border px-4 text-[13px] font-bold transition ${
+                myRating?.score != null
+                  ? "border-[#facc15]/50 bg-[rgba(250,204,21,0.08)] text-[#facc15]"
+                  : "border-white/15 bg-white/[0.04] text-white hover:border-white/30"
+              }`}
+            >
+              <Star className={`size-4 ${myRating?.score != null ? "fill-[#facc15]" : ""}`} aria-hidden />
+              {myRating?.score != null ? `내 평점 ${myRating.score.toFixed(1)} · 수정` : "별점 남기기"}
+            </button>
+          </div>
+        )}
+
         {/* 작품 평점 (375:1691) */}
         <div className="flex min-h-[86px] items-center gap-5 rounded-[10px] border border-white/[0.08] bg-white/[0.05] px-5 py-3">
           <p className="w-[96px] shrink-0 text-[28px] font-bold leading-[46px] text-[#f0abfc] md:w-[146px]">
@@ -252,6 +291,8 @@ function ContentDetailModal({ movie, context, onClose }: { movie: Movie; context
 
         <p className="text-[11px] leading-[18px] text-[#aeb8c8]">시청에는 해당 OTT의 로그인 또는 이용권이 필요할 수 있어요.</p>
       </div>
+      {/* 저장하면 평점 반영 결과 화면으로 이동 (5-1 Step 2) */}
+      <RatingDialog movie={movie} open={rateOpen} initial={myRating} onClose={() => setRateOpen(false)} />
     </Modal>
   );
 }

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { openContentDetail } from "../_components/content-detail-modal";
 import { ExpandButton, ListEnd, RangeHeader, useExpand } from "../_components/expand-list";
 import { GenreSelect, PlatformFilter, ResultInfo, SectionTitle } from "../_components/filter-bar";
+import { LikeButton } from "../_components/like-button";
 import { PosterCard } from "../_components/poster-card";
 import { RankingTabs } from "../_components/ranking-tabs";
 import { PageContainer, SiteShell } from "../_components/site-shell";
@@ -219,6 +220,7 @@ function GenerationList({ data }: { data: GenerationRanking }) {
                       <span className="text-white/40"> · {item.count}명</span>
                     </>
                   }
+                  topRight={data.sample ? undefined : <LikeButton contentId={item.movie.id} title={item.movie.title} />}
                   onClick={() => openContentDetail(item.movie, `세대별 평점 · ${ageLabel} ${item.rank}위`)}
                 />
               ))}

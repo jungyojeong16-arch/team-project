@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { openContentDetail } from "../_components/content-detail-modal";
 import { ExpandButton, ListEnd, RangeHeader, useExpand } from "../_components/expand-list";
 import { GenreSelect, PlatformFilter, ResultInfo, SectionTitle, SegmentedToggle, UnderlineTabs } from "../_components/filter-bar";
+import { LikeButton } from "../_components/like-button";
 import { PosterCard, RankChange } from "../_components/poster-card";
 import { RankingTabs } from "../_components/ranking-tabs";
 import { PageContainer, SiteShell } from "../_components/site-shell";
@@ -181,6 +182,7 @@ function RankingList({ data }: { data: TotalRanking }) {
                   platforms={item.movie.platforms.map((p) => p.code)}
                   stat={<>★ {data.sample ? "샘플 " : ""}지수 {scoreText(item.score)}</>}
                   trailing={<RankChange change={item.rank_change} isNew={item.is_new} />}
+                  topRight={data.sample ? undefined : <LikeButton contentId={item.movie.id} title={item.movie.title} />}
                   onClick={() => openContentDetail(item.movie, `통합 랭킹 · ${item.rank}위`)}
                 />
               ))}
