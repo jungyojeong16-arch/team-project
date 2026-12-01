@@ -14,6 +14,7 @@ urlpatterns = [
     path("contents/search/", views.content_search, name="content-search"),  # 4-1
     path("contents/<int:content_id>/", views.content_detail, name="content-detail"),  # 4-1
     path("contents/<int:content_id>/watch/", views.content_watch, name="content-watch"),  # 4-1
+    path("contents/<int:content_id>/trailer/", views.content_trailer, name="content-trailer"),  # 12/1 예고편
     path("contents/<int:content_id>/rating/", views.content_rating, name="content-rating"),  # 5-1
     path("contents/<int:content_id>/rating-result/", views.content_rating_result, name="content-rating-result"),  # 5-1
     path("me/ratings/", views.my_ratings, name="my-ratings"),  # 5-1

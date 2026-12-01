@@ -1743,3 +1743,76 @@ class ProfileSummaryTests(APITestCase):
         self.assertEqual(res.status_code, 200, res.data)
         self.assertIsNone(res.data["peer"])
         self.assertEqual(res.data["stats"]["rating_count"], 1)
+
+
+# =============================================================================
+# 12/1 예고편 — TMDB videos 에서 YouTube 공식 예고편 고르기 · GET /contents/<id>/trailer/
+# =============================================================================
+
+
+@override_settings(TMDB_API_TOKEN="test-token")
+class TrailerTests(APITestCase):
+    def setUp(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        self.series = Content.objects.create(title="틴 타이탄 GO!", content_type="series", tmdb_id=45140)
+        self.no_tmdb = Content.objects.create(title="TMDB 없는 작품", content_type="movie")
+
+    @staticmethod
+    def video(key, type_="Trailer", lang="ko", official=True, site="YouTube", published="2024-01-01T00:00:00.000Z"):
+        return {"key": key, "type": type_, "iso_639_1": lang, "official": official, "site": site, "published_at": published, "name": key}
+
+    def test_pick_trailer_order(self):
+        from . import tmdb
+
+        v = self.video
+        self.assertIsNone(tmdb.pick_trailer([]))
+        self.assertIsNone(tmdb.pick_trailer([v("m", type_="Featurette"), v("vim", site="Vimeo"), v("ja", lang="ja")]))
+        # 예고편 > 티저 (언어보다 먼저)
+        self.assertEqual(tmdb.pick_trailer([v("ko-teaser", type_="Teaser"), v("en-trailer", lang="en")])["key"], "en-trailer")
+        # 같은 예고편이면 한국어 먼저
+        self.assertEqual(tmdb.pick_trailer([v("en", lang="en"), v("ko")])["key"], "ko")
+        # 같은 언어면 공식 먼저, 그다음 최근 것
+        picked = tmdb.pick_trailer([
+            v("fan", official=False, published="2025-01-01T00:00:00.000Z"),
+            v("old", published="2020-01-01T00:00:00.000Z"),
+            v("new", published="2023-01-01T00:00:00.000Z"),
+        ])
+        self.assertEqual(picked, {"key": "new", "name": "new", "language": "ko"})
+
+    def test_api_returns_trailer_and_caches(self):
+        calls = []
+
+        def fake(path, **params):
+            calls.append((path, params))
+            return {"results": [self.video("abc123", lang="en"), self.video("teaser", type_="Teaser")]}
+
+        url = f"/api/v1/contents/{self.series.id}/trailer/"
+        with mock.patch("core.tmdb.get", side_effect=fake):
+            res = self.client.get(url)
+            self.assertEqual(res.status_code, 200, res.data)
+            self.assertEqual(res.data, {"youtube_key": "abc123", "name": "abc123", "language": "en"})
+            self.client.get(url)  # 두 번째는 기억한 값
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][0], "/tv/45140/videos")  # 시리즈 → TMDB tv
+        self.assertEqual(calls[0][1]["_retries"], 1)  # 화면이 기다리니 한 번만
+
+    def test_api_without_trailer_or_on_error(self):
+        from . import tmdb
+
+        url = f"/api/v1/contents/{self.series.id}/trailer/"
+        with mock.patch("core.tmdb.get", side_effect=tmdb.TmdbError("down")) as get:
+            self.assertIsNone(self.client.get(url).data["youtube_key"])
+            self.client.get(url)
+        self.assertEqual(get.call_count, 2)  # 실패는 기억하지 않고 다음에 다시 물어봄
+
+        with mock.patch("core.tmdb.get", return_value={"results": []}) as get:
+            self.assertIsNone(self.client.get(url).data["youtube_key"])
+            self.client.get(url)
+        self.assertEqual(get.call_count, 1)  # "예고편 없음"은 기억함
+
+        with mock.patch("core.tmdb.get") as get:
+            self.assertIsNone(self.client.get(f"/api/v1/contents/{self.no_tmdb.id}/trailer/").data["youtube_key"])
+            self.assertEqual(self.client.get("/api/v1/contents/99999/trailer/").status_code, 404)
+        get.assert_not_called()

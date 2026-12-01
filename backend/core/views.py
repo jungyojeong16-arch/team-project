@@ -13,6 +13,7 @@ API 목록 (주소 앞에 /api/v1 이 붙음)
   GET  /contents/search/?q=    제목 검색 (2글자 이상, 최대 20개) — 장르·OTT 코드 포함
   GET  /contents/<id>/         작품 상세 + my{score, liked}
   POST /contents/<id>/watch/   [바로 보기] 시청 기록 {platform}   * 로그인 필요
+  GET  /contents/<id>/trailer/ YouTube 공식 예고편 {youtube_key, name, language} (없으면 youtube_key: null) — 12/1 추가
 
   [5-1 평점]                                                 * 로그인 필요
   PUT    /contents/<id>/rating/          {score: 4.5, comment} 없으면 만들고 있으면 수정 (만들면 201)
@@ -44,6 +45,7 @@ API 목록 (주소 앞에 /api/v1 이 붙음)
 
 로그인이 필요한 API 는 요청 헤더에  Authorization: Token <토큰>  을 붙입니다.
 """
+from django.core.cache import cache
 from django.db import connection, transaction
 from django.db.models import Count
 from django.utils import timezone
@@ -55,7 +57,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from . import models as m
-from . import feedback, profile, ranking, recommend
+from . import feedback, profile, ranking, recommend, tmdb
 from . import rating as rating_logic
 from .common import contents_for_cards, filter_contents, page_bounds, paginate, save_rating
 from .curation import ALL_SITUATIONS, situation_label
@@ -254,6 +256,33 @@ def content_detail(request, content_id):
         }
     data["my"] = my
     return Response(data)
+
+
+TRAILER_CACHE_SECONDS = 60 * 60 * 24  # 예고편은 자주 안 바뀌어서 하루 동안 다시 묻지 않음 (없음도 저장)
+
+
+@api_view(["GET"])
+def content_trailer(request, content_id):
+    """작품의 YouTube 공식 예고편 (12/1 — 홈 오늘의 추천·작품 상세 팝업).
+
+    DB 에 저장하지 않고 TMDB videos 에서 찾아 하루 동안 기억함. TMDB 실패·키 없음·예고편 없음 → youtube_key null (화면은 대표 이미지만)
+    """
+    content = m.Content.objects.filter(pk=content_id).only("id", "tmdb_id", "content_type").first()
+    if content is None:
+        raise NotFound("작품을 찾을 수 없어요.")
+    empty = {"youtube_key": None, "name": "", "language": None}
+    if not content.tmdb_id:
+        return Response(empty)
+    cache_key = f"trailer:{content.content_type}:{content.tmdb_id}"
+    found = cache.get(cache_key)
+    if found is None:
+        try:
+            picked = tmdb.trailer(content.content_type, content.tmdb_id)
+        except tmdb.TmdbError:
+            return Response(empty)  # 잠깐 실패한 것은 기억하지 않음 (다음에 다시 시도)
+        found = {"youtube_key": picked["key"], "name": picked["name"], "language": picked["language"]} if picked else empty
+        cache.set(cache_key, found, TRAILER_CACHE_SECONDS)
+    return Response(found)
 
 
 @api_view(["POST"])
