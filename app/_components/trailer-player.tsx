@@ -12,6 +12,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
  *     → "시간으로 숨기기": 이 표시는 재생을 시작할 때 몇 초만 보이므로, 재생이 시작되고 REVEAL_MS 뒤에 보이게 함 (그 전엔 대표 이미지)
  *     → 남은 띠 끝부분만 위아래 CROP_PX 씩 상자 밖으로 (처음엔 110px 를 잘라 영상이 많이 잘려서 줄임)
  *     서버에서 실제 YouTube 로 보고 표시가 남으면 두 숫자만 조정
+ *   - revealMs(재생 뒤 숨기는 시간)·minHiddenMs(처음 나타난 뒤 최소로 숨기는 시간)를 화면마다 바꿀 수 있음
+ *     홈은 미리 불러와 숨긴 채 재생 → 2초에 보이기 (12/1 정준교 — 머문 뒤 불러오면 4~5초 걸려서)
+ *   - onVisible: 영상이 실제로 보이기 시작할 때 (소리 버튼을 이때 보여 주기)
  *   - 끝나면 onEnded, 재생할 수 없는 영상(퍼가기 금지·삭제)이면 onError → 부모가 다음 후보나 대표 이미지로
  *   - 소리: muted 를 바꾸면 그대로 켜고 끔. 소리 끔으로 바꿀 때는 재생도 다시 시도(소리 있는 자동 재생이 막혔을 때)
  *   - YouTube 스크립트를 따로 불러오지 않고 postMessage 로 명령·상태를 주고받음
@@ -27,17 +30,34 @@ type Props = {
   youtubeKey: string;
   title: string;
   muted: boolean;
+  /** 재생이 시작되고 이만큼 뒤에 보이기 (기본 REVEAL_MS) */
+  revealMs?: number;
+  /** 이 부품이 나타나고 적어도 이만큼은 숨겨 두기 (기본 0) */
+  minHiddenMs?: number;
   onPlaying?: () => void;
+  onVisible?: () => void;
   onEnded?: () => void;
   onError?: () => void;
   className?: string;
 };
 
-export function TrailerPlayer({ youtubeKey, title, muted, onPlaying, onEnded, onError, className = "" }: Props) {
+export function TrailerPlayer({
+  youtubeKey,
+  title,
+  muted,
+  revealMs = REVEAL_MS,
+  minHiddenMs = 0,
+  onPlaying,
+  onVisible,
+  onEnded,
+  onError,
+  className = "",
+}: Props) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [visible, setVisible] = useState(false);
-  const callbacks = useRef({ onPlaying, onEnded, onError });
-  callbacks.current = { onPlaying, onEnded, onError };
+  const callbacks = useRef({ onPlaying, onVisible, onEnded, onError, revealMs, minHiddenMs });
+  callbacks.current = { onPlaying, onVisible, onEnded, onError, revealMs, minHiddenMs };
+  const mountedAt = useRef(0);
   // 처음 주소의 mute= 값 (바뀌어도 주소는 그대로 두고 명령으로 바꿈 — 주소가 바뀌면 처음부터 다시 재생됨)
   const [initialMuted] = useState(muted);
   const revealTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -52,6 +72,7 @@ export function TrailerPlayer({ youtubeKey, title, muted, onPlaying, onEnded, on
   }, [muted, send]);
 
   useEffect(() => {
+    mountedAt.current = Date.now();
     const onMessage = (e: MessageEvent) => {
       if (!YT_ORIGINS.includes(e.origin) || e.source !== frame.current?.contentWindow) return;
       let data: { event?: string; info?: unknown };
@@ -71,7 +92,14 @@ export function TrailerPlayer({ youtubeKey, title, muted, onPlaying, onEnded, on
             ? (data.info as { playerState?: number }).playerState
             : undefined;
       if (state === 1) {
-        if (!revealTimer.current) revealTimer.current = setTimeout(() => setVisible(true), REVEAL_MS);
+        if (!revealTimer.current) {
+          const { revealMs: after, minHiddenMs: atLeast } = callbacks.current;
+          const delay = Math.max(after, atLeast - (Date.now() - mountedAt.current));
+          revealTimer.current = setTimeout(() => {
+            setVisible(true);
+            callbacks.current.onVisible?.();
+          }, delay);
+        }
         callbacks.current.onPlaying?.();
       } else if (state === 0) {
         callbacks.current.onEnded?.();
