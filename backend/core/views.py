@@ -224,7 +224,8 @@ def save_survey(request):
 # 4-1 작품 검색 · 상세 · OTT 바로가기 (백엔드 — 화면은 정재준)
 # -----------------------------------------------------------------------------
 
-SEARCH_LIMIT = 20
+SEARCH_LIMIT = 20  # 검색창 결과 창
+SEARCH_LIMIT_MAX = 100  # 엔터 → 검색 결과 화면 (12/1 정준교)
 
 
 def _content_or_404(content_id):
@@ -236,15 +237,20 @@ def _content_or_404(content_id):
 
 @api_view(["GET"])
 def content_search(request):
-    """제목에 q 가 들어간 작품 최대 20개 (FR1). 2글자 미만이면 400."""
+    """제목에 q 가 들어간 작품 최대 20개 (FR1). 2글자 미만이면 400.
+    limit=N (1~100): 검색창에서 엔터를 누르면 나오는 검색 결과 화면은 한 번에 더 많이 (12/1)"""
     q = request.query_params.get("q", "").strip()
     if len(q) < 2:
         return Response({"q": ["두 글자 이상 입력해 주세요."]}, status=status.HTTP_400_BAD_REQUEST)
+    try:
+        limit = min(max(int(request.query_params.get("limit", SEARCH_LIMIT)), 1), SEARCH_LIMIT_MAX)
+    except ValueError:
+        limit = SEARCH_LIMIT
     rows = (
         m.Content.objects.filter(title__icontains=q)
         .annotate(rating_count=Count("ratings"))
         .order_by("-rating_count", "id")
-        .prefetch_related("genres", "contentplatform_set__platform")[:SEARCH_LIMIT]
+        .prefetch_related("genres", "contentplatform_set__platform")[:limit]
     )
     return Response([content_brief(c) for c in rows])
 

@@ -525,6 +525,17 @@ class ContentDetailAndHomeFeedTests(APITestCase):
         self.assertEqual(set(res.data[0]), {"id", "title", "content_type", "release_year", "poster_url", "genres", "platforms"})
         self.assertEqual((res.data[0]["genres"], res.data[0]["platforms"]), (["드라마"], ["NETFLIX"]))
 
+    def test_search_limit_for_results_page(self):
+        """엔터 → 검색 결과 화면: limit 로 20개보다 많이 (최대 100), 잘못된 값은 기본 20 (12/1)"""
+        for i in range(25):
+            Content.objects.create(title=f"해리 포터 {i}", content_type="movie")
+        url = "/api/v1/contents/search/"
+        self.assertEqual(len(self.client.get(url, {"q": "해리 포터"}).data), 20)
+        self.assertEqual(len(self.client.get(url, {"q": "해리 포터", "limit": 100}).data), 25)
+        self.assertEqual(len(self.client.get(url, {"q": "해리 포터", "limit": 5}).data), 5)
+        self.assertEqual(len(self.client.get(url, {"q": "해리 포터", "limit": "x"}).data), 20)
+        self.assertEqual(len(self.client.get(url, {"q": "해리 포터", "limit": 0}).data), 1)
+
     def test_detail_has_card_fields_and_my(self):
         res = self.client.get(f"/api/v1/contents/{self.drama.id}/")
         self.assertEqual(res.status_code, 200)
