@@ -33,3 +33,15 @@
 | 수정 요청 | 없음 |
 
 ![세대별 랭킹](images/6-2_generation.png)
+
+### 기록 4 — 6-1 인기 목록 밖 작품의 인기도 (12/1)
+| 칸 | 내용 |
+|---|---|
+| 날짜 | 12/1 |
+| 보낸 프롬프트 | (서버에서 `seed_demo` → `build_rankings` → `recommend_accuracy` 실행한 화면 캡처) — 캡처의 "TMDB 인기 목록 50페이지 안에 없는 작품 86개·50개 → 인기도 가장 낮게" 를 AI 가 보고 같이 고침. 원래 요청: "실제로는 인기 있는 작품이 … top 랭킹에 없는 경우가 많더라구" |
+| 기준 PRD | 6-1 ViewFit 지수(70% TMDB 인기도) |
+| AI가 한 일 | `ranking.fetch_popularity`: 목록에서 못 찾은 작품만 `/movie/{id}`·`/tv/{id}` 의 popularity 를 받음. 테스트 1개 |
+| 결과 | 커밋: `e208145` · `backend/core/ranking.py`, `tests.py` |
+| 확인 | - [x] 테스트 117개 통과 <br> - [ ] 서버 `build_rankings` 출력에 "인기도를 받지 못한 작품" 이 거의 없는지, 한국 작품·명작이 랭킹에 들어오는지 (정준교) |
+| 수정 요청 | 없음 |
+

@@ -2,7 +2,7 @@
 
 | 항목 | 내용 |
 |---|---|
-| 상태 | ✅ Step 1~4 완료 (11/21) — 집계 명령 `build_rankings`, `GET /api/v1/rankings/`, 화면 `/ranking`(Figma 144:6421), 홈 TOP 10 연결 · 정준교 PC(실제 TMDB 작품)에서 확인 ✅ 11/21 · 화면 검수(정재준) ⬜ |
+| 상태 | ✅ **12/1 TMDB 인기 목록 밖 작품(한국 작품·명작)도 작품 정보에서 인기도를 받음**(전엔 인기도 0) · Step 1~4 완료 (11/21) — 집계 명령 `build_rankings`, `GET /api/v1/rankings/`, 화면 `/ranking`(Figma 144:6421), 홈 TOP 10 연결 · 정준교 PC(실제 TMDB 작품)에서 확인 ✅ 11/21 · 화면 검수(정재준) ⬜ |
 | Figma | [통합 랭킹](https://www.figma.com/design/MCj90ViECjscPBHzbGNyqq?node-id=144-6421) |
 | 코드 | `backend/core/ranking.py`(지수 계산·저장·변동), `management/commands/build_rankings.py`, `views.py`(rankings), `app/_lib/ranking.ts`, `app/ranking/page.tsx`, `backend/core/home.py`(홈 TOP 10) |
 | 테이블 | `ranking`(content, period, ranked_on, rank (+score, D7)), `content`, `rating` |
