@@ -8,6 +8,11 @@
 > 11/21 이전 항목은 GitHub 커밋 기록으로 정리했습니다. 커밋에 요청한 사람이 적혀 있지 않은 것은 "요청: 기록 없음"으로 두었습니다 — 본인 작업이면 이름을 채워 주세요.
 
 ---
+### 12/1 · 팀원 작업 확인 (8-1 프로필 화면·8-2 팝업) — 겹침 주의 · 요청: 정준교
+- 한 일: 코드 변경 없음. 홍준화가 올린 8-1 Step 2 프로필 화면(`8be13b5`)·8-2 최근 관심사 팝업(`d3e11bf`)·합치기(`d0e2891`) 확인 — 테스트 127개 통과(MariaDB), 타입 검사 통과, 브라우저: 홈·/profile·/me/likes·/me/ratings·랭킹·세대별·추천 7화면 오류 없음. models.py·migration·package-lock 변경 없음 → 서버는 `update.sh` 만
+- **주의 — 정재준**: 단톡방에서 "8-1 프로필 화면(Step 2) 올려요"라고 했지만 12/1 저녁 기준 GitHub 에 정재준 커밋 없음(상세 팝업 "디즈니+는 첫 화면으로 연결돼요." 문구·`profile-header.tsx` break-keep 도 아직 없음). 같은 8-1 Step 2 를 **홍준화가 먼저 올렸으므로** push 전에 `git pull` → `app/profile/page.tsx`·`profile-header.tsx`·`backend/core/profile.py` 충돌을 보고 둘 중 어느 쪽을 살릴지 홍준화와 정하기 (덮어쓰지 말기)
+- 남은 일·주의: 서버 `update.sh`(정준교). 정재준 화면 검수(8-1·8-2)
+
 ### 12/1 · 8-2 최근 관심사 반영 (Step 1~2) — 홍준화가 이어서 함 · 요청: 홍준화
 - 한 일: 8-2(정재준 담당, P2)를 홍준화가 이어서 함. API `GET /api/v1/me/interest-check/`(마지막 전체 상황 추천 묶음 뒤 새 관심 작품 3개 이상이면 물어봄 — 최근 14일 [바로 보기]·좋아요·4.0점 이상 평점, 비선호 장르 작품 뺌) · `POST /api/v1/me/interest-apply/`(동의할 때만 최근 관심 작품 장르 +2 를 더해 새 묶음 → 새 1위). 계산은 `backend/core/recommend.py`(7번 홍준화 파일), 팝업 `app/_components/interest-modal.tsx`(Figma 224:5091), `app/_lib/interest.ts`
 - 공용 파일 (단톡방 알리기): 홈 `app/page.tsx` 에 `InterestModal` 한 줄 — 7-2 재방문 팝업을 띄울 차례면 8-2 는 안 띄움(한 방문에 팝업 1개), 반영하면 홈을 다시 불러옴. `views.py`·`urls.py` 는 8-2 구역만
