@@ -475,6 +475,35 @@ class SeedDemoTests(TestCase):
         with self.assertRaisesMessage(CommandError, "import_tmdb"):
             call_command("seed_demo", stdout=StringIO())
 
+    def test_ratings_follow_real_tmdb_rating(self):
+        """12/1 — 가상 평점은 실제 TMDB 평점을 바탕으로: 유명하고 평점 높은 작품은 평균이 높고 평가 수도 많음"""
+        from django.db.models import Avg, Count
+
+        contents = list(Content.objects.order_by("id"))
+        famous, flop = contents[:5], contents[5:10]
+        Content.objects.filter(pk__in=[c.pk for c in famous]).update(tmdb_rating=Decimal("8.6"), tmdb_vote_count=30000)
+        Content.objects.filter(pk__in=[c.pk for c in flop]).update(tmdb_rating=Decimal("4.0"), tmdb_vote_count=3000)
+        call_command("seed_demo", stdout=StringIO())
+
+        def stats(group):
+            return Rating.objects.filter(content__in=group).aggregate(avg=Avg("score"), n=Count("id"))
+
+        good, bad = stats(famous), stats(flop)
+        self.assertGreater(good["avg"], Decimal("3.9"))
+        self.assertLess(bad["avg"], Decimal("2.5"))
+        others = Rating.objects.exclude(content__in=famous + flop).count() / 35
+        self.assertGreater(good["n"] / 5, others)  # 유명한 작품이 다른 작품보다 더 많이 평가됨
+
+    def test_base_score(self):
+        from types import SimpleNamespace
+
+        from .management.commands.seed_demo import base_score
+
+        self.assertAlmostEqual(base_score(SimpleNamespace(tmdb_rating=Decimal("8.4"), tmdb_vote_count=30000)), 4.2, places=2)
+        self.assertAlmostEqual(base_score(SimpleNamespace(tmdb_rating=None, tmdb_vote_count=0)), 3.25)
+        # 평가 2개뿐인 10점은 믿기 어려워 6.5 쪽으로
+        self.assertLess(base_score(SimpleNamespace(tmdb_rating=Decimal("10.0"), tmdb_vote_count=2)), 3.5)
+
     def test_ratings_per_member_grow_with_contents(self):
         """작품이 200개보다 많으면 회원 1명이 평가하는 작품 수도 비율만큼 (작품마다 평점 수 유지)"""
         from .management.commands.seed_demo import ratings_range
