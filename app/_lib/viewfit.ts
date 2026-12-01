@@ -92,7 +92,10 @@ export interface HomeFeed {
   /** 회원 맞춤 추천작품 줄 (7-1 맞춤 추천 상위 10개) */
   recommendations?: Movie[];
   rankings: RankingItem[];
+  /** 세대별 교차 평점 — 20·30·40대 평균 차이(Δ) 큰 순 (12/1) */
   cross_age_picks: Movie[];
+  /** 또래가 극찬한 작품 — 내 연령대 6-2 세대별 랭킹 1~10위 (12/1). 샘플 데이터에는 없음 */
+  peer_picks?: Movie[];
 }
 
 export interface ApiResponse<T> {

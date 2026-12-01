@@ -336,8 +336,38 @@ class ImportTmdbTests(TestCase):
         self.assertIn("수정 2", out)
 
     def test_limit_is_respected(self):
-        self.run_import(movies=1, series=0)
+        self.run_import(movies=1, series=0, korean=0, classic=0)
         self.assertEqual(Content.objects.count(), 1)
+
+    def test_korean_and_classic_sources_fill_without_duplicates(self):
+        """12/1 — 요즘 인기 + 한국(인기·평가 많은 순) + 명작을 따로 고르고, 겹치는 작품은 한 번만"""
+        calls = []
+        lists = {  # (sort_by, 원어) → 목록
+            ("popularity.desc", None): [2, 1],  # 2 는 OTT 없음
+            ("popularity.desc", "ko"): [1, 3],  # 1 은 앞에서 이미 저장 → 3
+            ("vote_count.desc", "ko"): [3],  # 3 도 이미 저장 → 더 없음
+            ("vote_count.desc", None): [2, 1, 3],  # 모두 이미 봄
+        }
+
+        def fake(path, **params):
+            if path == "/discover/tv":  # 한국·명작 수는 시리즈에도 적용 — 이 테스트는 영화만 봄
+                return {"page": 1, "total_pages": 1, "results": []}
+            if path == "/discover/movie":
+                calls.append((path, params.get("sort_by"), params.get("with_original_language")))
+                key = (params["sort_by"], params.get("with_original_language"))
+                return {"page": 1, "total_pages": 1, "results": [{"id": i} for i in lists[key]]}
+            return FAKE_TMDB[path]
+
+        out = StringIO()
+        with mock.patch("core.tmdb.get", side_effect=fake):
+            call_command("import_tmdb", movies=1, series=0, korean=2, classic=1, stdout=out, stderr=StringIO())
+        self.assertEqual(sorted(Content.objects.values_list("tmdb_id", flat=True)), [1, 3])
+        self.assertEqual(
+            [c[1:] for c in calls],
+            [("popularity.desc", None), ("popularity.desc", "ko"), ("vote_count.desc", "ko"), ("vote_count.desc", None)],
+        )
+        self.assertIn("영화 2개", out.getvalue())
+        self.assertIn("OTT 없어서 건너뜀 1", out.getvalue())  # 2 는 한 번만 셈
 
     @override_settings(TMDB_API_TOKEN="")
     def test_missing_token_stops_with_message(self):
@@ -445,6 +475,14 @@ class SeedDemoTests(TestCase):
         with self.assertRaisesMessage(CommandError, "import_tmdb"):
             call_command("seed_demo", stdout=StringIO())
 
+    def test_ratings_per_member_grow_with_contents(self):
+        """작품이 200개보다 많으면 회원 1명이 평가하는 작품 수도 비율만큼 (작품마다 평점 수 유지)"""
+        from .management.commands.seed_demo import ratings_range
+
+        self.assertEqual(ratings_range(45), (20, 40))
+        self.assertEqual(ratings_range(200), (20, 40))
+        self.assertEqual(ratings_range(600), (60, 120))
+
 
 # =============================================================================
 # 4-1 작품 검색·상세·바로 보기 (백엔드) / 0-4 홈 피드
@@ -524,7 +562,7 @@ class ContentDetailAndHomeFeedTests(APITestCase):
         self.assertEqual(res.status_code, 200)
         self.assertTrue(res.data["success"])
         data = res.data["data"]
-        self.assertEqual(set(data), {"user", "tpo", "hero", "recommendations", "rankings", "cross_age_picks"})
+        self.assertEqual(set(data), {"user", "tpo", "hero", "recommendations", "rankings", "cross_age_picks", "peer_picks"})
         self.assertEqual(data["user"], {"id": self.member.id, "nickname": "나", "age_group": "20s", "occupation": "학생"})
         self.assertEqual(set(data["rankings"][0]), {"rank", "rank_change", "is_new", "movie"})
 
@@ -544,6 +582,42 @@ class ContentDetailAndHomeFeedTests(APITestCase):
         self.assertNotIn("밤의 추적자", [m["title"] for m in data["recommendations"]])
         self.assertEqual([m["title"] for m in data["cross_age_picks"]], ["가족 드라마"])  # 20·30·40대 각 3개 이상
         self.assertEqual(data["rankings"][0]["movie"]["title"], "가족 드라마")
+
+    def test_cross_age_by_gap_and_peer_picks_from_generation_ranking(self):
+        """12/1 — 세대별 교차 평점은 세대 간 차이(Δ) 큰 순, 또래가 극찬한 작품은 6-2 세대별 랭킹 순서"""
+        from .models import ContentPlatform, Platform
+
+        netflix = Platform.objects.get(code="NETFLIX")
+        scores = {  # 작품: {연령대: 평점 3개}
+            "세대 갈림": {"20s": [5, 5, 5], "30s": [3, 3, 3], "40s": [4, 4, 4]},  # Δ 2.0
+            "조금 갈림": {"20s": [4, 4, 4], "30s": [3.5, 3.5, 3.5], "40s": [4, 4, 4]},  # Δ 0.5
+            "40대 부족": {"20s": [5, 5, 5], "30s": [1, 1, 1], "40s": [3, 3]},  # 40대 2개 → 교차 평점에서 빠짐
+        }
+        n = 0
+        for title, by_age in scores.items():
+            c = Content.objects.create(title=title, content_type="movie", release_year=2024)
+            ContentPlatform.objects.create(content=c, platform=netflix, deeplink_url="https://x")
+            for age, values in by_age.items():
+                for v in values:
+                    n += 1
+                    rater = Member.objects.create_user(f"g{n}@x.kr", f"세대{n}", "viewfit123!", age_group=age)
+                    Rating.objects.create(member=rater, content=c, score=Decimal(str(v)))
+
+        data = self.feed()
+        cross = data["cross_age_picks"]
+        self.assertEqual([m["title"] for m in cross], ["세대 갈림", "조금 갈림", "가족 드라마"])  # Δ 2.0 > 0.5 > 0
+        # 화면의 20·30·40대 숫자 = 직접 계산한 평균 (PRD 완료 기준)
+        by_age = {r["age_group"]: r["average"] for r in cross[1]["rating"]["by_age_group"]}
+        self.assertEqual((by_age["20s"], by_age["30s"], by_age["40s"]), (4.0, 3.5, 4.0))
+
+        # 내 연령대(20대) 평균 높은 순 = /api/v1/rankings/generation/?age=20s 1~10위
+        generation = self.client.get("/api/v1/rankings/generation/", {"age": "20s"}).data["items"]
+        self.assertEqual([m["title"] for m in data["peer_picks"]], [i["movie"]["title"] for i in generation][:10])
+        self.assertEqual([m["title"] for m in data["peer_picks"]], ["세대 갈림", "40대 부족", "가족 드라마", "조금 갈림"])
+
+        Member.objects.filter(pk=self.member.pk).update(age_group=None)  # 연령대 '응답 안 함' → 또래 줄 숨김
+        self.member.refresh_from_db()
+        self.assertEqual(self.feed()["peer_picks"], [])
 
     def test_situation_by_time(self):
         from datetime import datetime
@@ -1743,3 +1817,176 @@ class ProfileSummaryTests(APITestCase):
         self.assertEqual(res.status_code, 200, res.data)
         self.assertIsNone(res.data["peer"])
         self.assertEqual(res.data["stats"]["rating_count"], 1)
+
+
+# =============================================================================
+# 12/1 예고편 — TMDB videos 에서 YouTube 공식 예고편 고르기 · GET /contents/<id>/trailer/
+# =============================================================================
+
+
+@override_settings(TMDB_API_TOKEN="test-token")
+class TrailerTests(APITestCase):
+    def setUp(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        self.series = Content.objects.create(title="틴 타이탄 GO!", content_type="series", tmdb_id=45140)
+        self.no_tmdb = Content.objects.create(title="TMDB 없는 작품", content_type="movie")
+
+    @staticmethod
+    def video(key, type_="Trailer", lang="ko", official=True, site="YouTube", published="2024-01-01T00:00:00.000Z"):
+        return {"key": key, "type": type_, "iso_639_1": lang, "official": official, "site": site, "published_at": published, "name": key}
+
+    def test_pick_trailer_order(self):
+        from . import tmdb
+
+        v = self.video
+        self.assertIsNone(tmdb.pick_trailer([]))
+        self.assertIsNone(tmdb.pick_trailer([v("m", type_="Featurette"), v("vim", site="Vimeo")]))
+        # 일본 애니처럼 일본어 예고편만 있어도 나옴 (12/1 주술회전), 순서는 한국어 > 영어 > 일본어 > 그 밖
+        self.assertEqual(tmdb.pick_trailer([v("ja", lang="ja")])["key"], "ja")
+        self.assertEqual([p["key"] for p in tmdb.pick_trailers([v("fr", lang="fr"), v("ja", lang="ja"), v("en", lang="en"), v("ko")])], ["ko", "en", "ja", "fr"])
+        self.assertEqual(len(tmdb.pick_trailers([v(f"k{i}") for i in range(8)] + [v("k0")])), 5)  # 최대 5개, 같은 영상은 한 번
+        # 예고편 > 티저 (언어보다 먼저)
+        self.assertEqual(tmdb.pick_trailer([v("ko-teaser", type_="Teaser"), v("en-trailer", lang="en")])["key"], "en-trailer")
+        # 같은 예고편이면 한국어 먼저
+        self.assertEqual(tmdb.pick_trailer([v("en", lang="en"), v("ko")])["key"], "ko")
+        # 같은 언어면 공식 먼저, 그다음 최근 것
+        picked = tmdb.pick_trailer([
+            v("fan", official=False, published="2025-01-01T00:00:00.000Z"),
+            v("old", published="2020-01-01T00:00:00.000Z"),
+            v("new", published="2023-01-01T00:00:00.000Z"),
+        ])
+        self.assertEqual(picked, {"key": "new", "name": "new", "language": "ko"})
+
+    def test_api_returns_trailer_and_caches(self):
+        calls = []
+
+        def fake(path, **params):
+            calls.append((path, params))
+            return {"results": [self.video("abc123", lang="en"), self.video("teaser", type_="Teaser")]}
+
+        url = f"/api/v1/contents/{self.series.id}/trailer/"
+        with mock.patch("core.tmdb.get", side_effect=fake):
+            res = self.client.get(url)
+            self.assertEqual(res.status_code, 200, res.data)
+            self.assertEqual(res.data, {"youtube_key": "abc123", "youtube_keys": ["abc123", "teaser"], "name": "abc123", "language": "en"})
+            self.client.get(url)  # 두 번째는 기억한 값
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][0], "/tv/45140/videos")  # 시리즈 → TMDB tv
+        self.assertEqual(calls[0][1]["_retries"], 1)  # 화면이 기다리니 한 번만
+
+    def test_series_falls_back_to_season_one(self):
+        def fake(path, **params):
+            if path == "/tv/45140/videos":
+                return {"results": [self.video("opening", type_="Opening Credits")]}
+            return {"results": [self.video("s1", lang="ja")]}
+
+        with mock.patch("core.tmdb.get", side_effect=fake) as get:
+            res = self.client.get(f"/api/v1/contents/{self.series.id}/trailer/")
+        self.assertEqual(res.data["youtube_key"], "s1")
+        self.assertEqual([c.args[0] for c in get.call_args_list], ["/tv/45140/videos", "/tv/45140/season/1/videos"])
+
+    def test_api_without_trailer_or_on_error(self):
+        from . import tmdb
+
+        url = f"/api/v1/contents/{self.series.id}/trailer/"
+        with mock.patch("core.tmdb.get", side_effect=tmdb.TmdbError("down")) as get:
+            self.assertIsNone(self.client.get(url).data["youtube_key"])
+            self.client.get(url)
+        self.assertEqual(get.call_count, 2)  # 실패는 기억하지 않고 다음에 다시 물어봄
+
+        with mock.patch("core.tmdb.get", return_value={"results": []}) as get:
+            self.assertIsNone(self.client.get(url).data["youtube_key"])
+            self.client.get(url)
+        self.assertEqual(get.call_count, 2)  # 시리즈 전체 + 시즌 1 을 한 번씩 찾고, "예고편 없음"은 기억해서 두 번째 요청은 다시 안 물어봄
+
+        with mock.patch("core.tmdb.get") as get:
+            self.assertIsNone(self.client.get(f"/api/v1/contents/{self.no_tmdb.id}/trailer/").data["youtube_key"])
+            self.assertEqual(self.client.get("/api/v1/contents/99999/trailer/").status_code, 404)
+        get.assert_not_called()
+
+
+# =============================================================================
+# 5-2 좋아요 — 누르기·해제, 좋아요 표시한 작품, 목록 편집
+# =============================================================================
+
+
+class LikeTests(APITestCase):
+    @classmethod
+    def setUpTestData(cls):
+        from .models import ContentPlatform, Platform
+
+        cls.member = Member.objects.create_user("me@x.kr", "나", "viewfit123!", age_group="20s")
+        cls.other = Member.objects.create_user("you@x.kr", "너", "viewfit123!")
+        netflix, tving = Platform.objects.get(code="NETFLIX"), Platform.objects.get(code="TVING")
+        cls.c = []
+        for i in range(7):  # 작품0~6: 짝수 영화·홀수 시리즈 / 0~3 넷플릭스, 4~6 티빙
+            c = Content.objects.create(title=f"작품{i}", content_type="series" if i % 2 else "movie", tmdb_id=700 + i)
+            ContentPlatform.objects.create(content=c, platform=netflix if i < 4 else tving, deeplink_url="https://x")
+            cls.c.append(c)
+
+    def setUp(self):
+        self.client.force_authenticate(self.member)
+
+    def url(self, content):
+        return f"/api/v1/contents/{content.id}/like/"
+
+    def test_like_twice_is_one_row_and_unlike(self):
+        from .models import ContentLike
+
+        self.assertEqual(self.client.put(self.url(self.c[0])).status_code, 201)
+        res = self.client.put(self.url(self.c[0]))  # 다시 눌러도
+        self.assertEqual(res.status_code, 200)
+        self.assertTrue(res.data["liked"])
+        self.assertEqual(ContentLike.objects.filter(member=self.member, content=self.c[0]).count(), 1)  # 1행
+        self.assertTrue(self.client.get(f"/api/v1/contents/{self.c[0].id}/").data["my"]["liked"])
+
+        self.assertEqual(self.client.delete(self.url(self.c[0])).status_code, 204)
+        self.assertEqual(self.client.delete(self.url(self.c[0])).status_code, 204)  # 이미 해제돼도 204
+        self.assertFalse(ContentLike.objects.filter(member=self.member).exists())
+        self.assertEqual(self.client.put("/api/v1/contents/99999/like/").status_code, 404)
+
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.put(self.url(self.c[0])).status_code, 401)
+        self.assertEqual(self.client.get("/api/v1/me/likes/").status_code, 401)
+
+    def test_my_likes_filters_pages_and_ids(self):
+        from .models import ContentLike
+
+        for c in self.c:  # 0 → 6 순서로 좋아요 → 최근 좋아요순은 6, 5, 4, …
+            self.client.put(self.url(c))
+        ContentLike.objects.create(member=self.other, content=self.c[0])  # 다른 회원 것은 안 보임
+
+        res = self.client.get("/api/v1/me/likes/")
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual((res.data["count"], res.data["page_size"], res.data["total_pages"]), (7, 4, 2))  # 5개 이상이면 2페이지
+        self.assertEqual([r["movie"]["title"] for r in res.data["results"]], ["작품6", "작품5", "작품4", "작품3"])
+        self.assertEqual(res.data["summary"]["like_count"], 7)
+
+        res = self.client.get("/api/v1/me/likes/", {"platform": "NETFLIX"})  # 넷플릭스 작품만
+        self.assertEqual([r["movie"]["title"] for r in res.data["results"]], ["작품3", "작품2", "작품1", "작품0"])
+        res = self.client.get("/api/v1/me/likes/", {"platform": "TVING", "type": "series"})
+        self.assertEqual([r["movie"]["title"] for r in res.data["results"]], ["작품5"])
+        res = self.client.get("/api/v1/me/likes/", {"page": 2})
+        self.assertEqual([r["movie"]["title"] for r in res.data["results"]], ["작품2", "작품1", "작품0"])
+        self.assertEqual(self.client.get("/api/v1/me/likes/", {"page": 9}).data["page"], 2)  # 없는 페이지 → 마지막
+        for bad in ({"type": "anime"}, {"platform": "HBO"}, {"page": "0"}):
+            self.assertEqual(self.client.get("/api/v1/me/likes/", bad).status_code, 400, bad)
+
+        ids = self.client.get("/api/v1/me/likes/ids/").data["content_ids"]
+        self.assertCountEqual(ids, [c.id for c in self.c])
+
+    def test_bulk_delete(self):
+        from .models import ContentLike
+
+        for c in self.c[:4]:
+            self.client.put(self.url(c))
+        ContentLike.objects.create(member=self.other, content=self.c[0])
+        res = self.client.post("/api/v1/me/likes/bulk-delete/", {"content_ids": [self.c[0].id, self.c[1].id, 99999]}, format="json")
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(res.data["deleted"], 2)  # 개수가 2 줄어든다
+        self.assertEqual(self.client.get("/api/v1/me/likes/").data["count"], 2)
+        self.assertTrue(ContentLike.objects.filter(member=self.other, content=self.c[0]).exists())  # 다른 회원 것은 그대로
+        for bad in ({}, {"content_ids": []}, {"content_ids": "1,2"}, {"content_ids": [True]}, {"content_ids": list(range(101))}):
+            self.assertEqual(self.client.post("/api/v1/me/likes/bulk-delete/", bad, format="json").status_code, 400, bad)

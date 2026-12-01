@@ -1,6 +1,7 @@
 import { Flame, Sparkles, Star, Users } from "lucide-react";
 import { AGE_GROUPS, AGE_GROUP_META, getAgeAverage, type AgeGroup, type Movie, type RankingItem } from "../../_lib/viewfit";
 import { openContentDetail } from "../content-detail-modal";
+import { LikeButton } from "../like-button";
 import { ContentRow } from "../content-row";
 import { PosterCard, RankChange } from "../poster-card";
 
@@ -8,8 +9,8 @@ import { PosterCard, RankChange } from "../poster-card";
  * 0-4 홈 ②~⑤ 카드 줄들 (Figma Home Feed 9:5 · 프로필 메뉴 열림 40:1849 의 이어지는 영역)
  *   ② RecommendRow    OO님 맞춤 추천작품         → 데이터: 7-1 (홍준화)
  *   ③ RankingTop10    오늘의 통합 OTT랭킹 TOP 10  → 데이터: 6-1 (정준교)
- *   ④ CrossAgePicks   세대별 교차 평점 추천       → 데이터: 6-2 (정준교)
- *   ⑤ PeerPicks       또래 OO대가 극찬한 작품     → 데이터: 6-2 (정준교)
+ *   ④ CrossAgePicks   세대별 교차 평점 추천       → 데이터: ✅ 12/1 세대 간 차이(Δ) 큰 순 (정준교, backend/core/home.py age_gap)
+ *   ⑤ PeerPicks       또래 OO대가 극찬한 작품     → 데이터: ✅ 12/1 6-2 세대별 랭킹 내 연령대 1~10위 (정준교)
  * 영역마다 데이터만 props 로 받으므로, 담당자는 자기 영역에 넘기는 값만 진짜 API 로 바꾸면 됩니다.
  * ========================================================================== */
 
@@ -24,7 +25,7 @@ export function RecommendRow({ nickname, movies }: { nickname: string; movies: M
   return (
     <ContentRow title={`${nickname}님 맞춤 추천작품`} icon={<Flame className="h-5 w-5 text-rose-500 md:h-6 md:w-6" />} seeAllHref="/recommend">
       {movies.map((movie, i) => (
-        <PosterCard key={movie.id} rank={i + 1} title={movie.title} posterUrl={movie.poster_url} platforms={codes(movie)} stat={ratingStat(movie)} onClick={openDetail(movie, `${nickname}님 맞춤 추천작품 · ${i + 1}위`)} />
+        <PosterCard key={movie.id} rank={i + 1} title={movie.title} posterUrl={movie.poster_url} platforms={codes(movie)} stat={ratingStat(movie)} topRight={<LikeButton contentId={movie.id} title={movie.title} />} onClick={openDetail(movie, `${nickname}님 맞춤 추천작품 · ${i + 1}위`)} />
       ))}
     </ContentRow>
   );
@@ -48,6 +49,7 @@ export function RankingTop10({ items }: { items: RankingItem[] }) {
           platforms={codes(item.movie)}
           stat={ratingStat(item.movie)}
           trailing={<RankChange change={item.rank_change} isNew={item.is_new} />}
+          topRight={<LikeButton contentId={item.movie.id} title={item.movie.title} />}
           onClick={openDetail(item.movie, `오늘의 통합 OTT랭킹 TOP 10 · ${item.rank}위`)}
         />
       ))}
@@ -105,6 +107,7 @@ function CrossAgeCard({ movie, highlightAge, context }: { movie: Movie; highligh
       platforms={codes(movie).slice(0, 1)}
       stat={`${movie.release_year} · ${movie.genres.map((g) => g.name).join(" · ")}`}
       hoverOverlay={<CrossAgeOverlay movie={movie} highlightAge={highlightAge} />}
+      topRight={<LikeButton contentId={movie.id} title={movie.title} />}
       onClick={openDetail(movie, context)}
     />
   );
@@ -127,11 +130,11 @@ export function CrossAgePicks({ movies, myAge }: { movies: Movie[]; myAge: AgeGr
   );
 }
 
-/** ⑤ 또래가 극찬한 작품 (내 연령대 평균 높은 순) */
+/** ⑤ 또래가 극찬한 작품 (내 연령대 평균 높은 순 — 받은 순서 그대로 = 세대별 랭킹 순서) */
 /** 연령대를 모르면(설문 '응답 안 함') 이 줄은 숨김 — 홈에서 myAge 가 있을 때만 그림 */
 export function PeerPicks({ nickname, myAge, movies }: { nickname: string; myAge: AgeGroup; movies: Movie[] }) {
   const label = AGE_GROUP_META[myAge].label;
-  const sorted = [...movies].sort((a, b) => getAgeAverage(b, myAge) - getAgeAverage(a, myAge)).slice(0, 10);
+  const sorted = movies.slice(0, 10);
   return (
     <ContentRow
       title={`${nickname}님 또래 ${label}가 극찬한 작품`}

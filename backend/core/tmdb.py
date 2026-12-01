@@ -55,9 +55,10 @@ def _is_short_api_key(token):
     return bool(re.fullmatch(r"[0-9a-fA-F]{32}", token))
 
 
-def get(path, **params):
+def get(path, _retries=RETRIES, _timeout=15, **params):
     """TMDB GET 요청 → JSON. 실패하면 3번까지 다시 시도.
-    키는 '읽기 액세스 토큰'(권장, 헤더로 보냄)과 짧은 'API 키'(주소의 api_key 로 보냄) 둘 다 받음."""
+    키는 '읽기 액세스 토큰'(권장, 헤더로 보냄)과 짧은 'API 키'(주소의 api_key 로 보냄) 둘 다 받음.
+    화면이 기다리는 요청(예고편)은 _retries=1·_timeout 을 짧게 (12/1 — 수집 명령은 그대로 3번)"""
     token = _token()
     headers = {"Accept": "application/json"}
     if _is_short_api_key(token):
@@ -69,10 +70,10 @@ def get(path, **params):
         url += "?" + urllib.parse.urlencode(params)
     request = urllib.request.Request(url, headers=headers)
     last_error = None
-    for attempt in range(1, RETRIES + 1):
+    for attempt in range(1, _retries + 1):
         time.sleep(REQUEST_PAUSE)
         try:
-            with urllib.request.urlopen(request, timeout=15) as res:
+            with urllib.request.urlopen(request, timeout=_timeout) as res:
                 return json.loads(res.read().decode("utf-8"))
         except urllib.error.HTTPError as e:
             if e.code == 401:
@@ -88,19 +89,32 @@ def get(path, **params):
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
             last_error = e
             time.sleep(attempt)
-    raise TmdbError(f"TMDB 요청 실패 ({RETRIES}번 시도): {path} — {last_error}")
+    raise TmdbError(f"TMDB 요청 실패 ({_retries}번 시도): {path} — {last_error}")
 
 
-def discover(content_type, page=1):
-    """한국(KR)에서 구독형 OTT 로 볼 수 있는 인기 작품 한 페이지(20개)"""
+# 작품을 고르는 방법 (12/1 정준교 — 인기순만으로는 한국 작품·옛날 명작이 거의 안 들어와서 나눠 모음)
+#   popular        요즘 인기 (전 세계 인기도 순)
+#   korean         한국어 작품 · 요즘 인기 순
+#   korean_famous  한국어 작품 · 평가 많은 순 (기생충·부산행처럼 오래 사랑받은 작품)
+#   classic        평가 많은 순 (한때 유명했던 명작)
+DISCOVER_SOURCES = {
+    "popular": {"sort_by": "popularity.desc"},
+    "korean": {"sort_by": "popularity.desc", "with_original_language": "ko"},
+    "korean_famous": {"sort_by": "vote_count.desc", "with_original_language": "ko"},
+    "classic": {"sort_by": "vote_count.desc"},
+}
+
+
+def discover(content_type, page=1, source="popular"):
+    """한국(KR)에서 구독형 OTT 로 볼 수 있는 작품 한 페이지(20개) — 고르는 방법은 DISCOVER_SOURCES"""
     return get(
         f"/discover/{TMDB_KIND[content_type]}",
         language="ko-KR",
         watch_region="KR",
         with_watch_monetization_types="flatrate",
-        sort_by="popularity.desc",
         include_adult="false",
         page=page,
+        **DISCOVER_SOURCES[source],
     )
 
 
@@ -108,6 +122,69 @@ def details(content_type, tmdb_id):
     """작품 상세 + KR 제공처 + 관람 등급 (+ 시리즈는 키워드) 를 요청 1번으로"""
     extra = "watch/providers,release_dates" if content_type == "movie" else "watch/providers,content_ratings,keywords"
     return get(f"/{TMDB_KIND[content_type]}/{tmdb_id}", language="ko-KR", append_to_response=extra)
+
+
+# 예고편 (12/1 정준교 요청 — 홈 오늘의 추천·작품 상세 팝업). DB 에 저장하지 않고 필요할 때 TMDB 에서 찾음
+TRAILER_TYPES = ("Trailer", "Teaser")  # 예고편 > 티저 (메이킹·클립은 안 씀)
+# 한국어 > 영어 > 일본어(애니) > 그 밖. 12/1 처음엔 한국어·영어만 찾아서 주술회전 같은 일본 애니가 안 나왔음
+TRAILER_LANGS = ("ko", "en", "ja")
+TRAILER_REQUEST_LANGS = "ko,en,ja,zh,es,fr,de,hi,th,null"
+TRAILER_MAX = 5  # 퍼가기가 막힌 영상이 있으면 화면이 다음 후보로 넘어감
+
+
+def _lang_rank(lang):
+    return TRAILER_LANGS.index(lang) if lang in TRAILER_LANGS else len(TRAILER_LANGS)
+
+
+def pick_trailers(results, limit=TRAILER_MAX):
+    """TMDB videos 결과에서 YouTube 예고편 후보 (좋은 순서, 최대 limit 개) → [{key, name, language}]
+
+    순서: 예고편 > 티저 → 한국어 > 영어 > 일본어 > 그 밖 → 공식(official) 먼저 → 최근 것
+    """
+    videos = [v for v in results if v.get("site") == "YouTube" and v.get("key") and v.get("type") in TRAILER_TYPES]
+    videos.sort(key=lambda v: v.get("published_at") or "", reverse=True)  # 최근 것 먼저 (아래 정렬은 순서를 유지함)
+    videos.sort(key=lambda v: (
+        TRAILER_TYPES.index(v["type"]),
+        _lang_rank(v.get("iso_639_1")),
+        0 if v.get("official") else 1,
+    ))
+    seen, picked = set(), []
+    for v in videos:
+        if v["key"] in seen:
+            continue
+        seen.add(v["key"])
+        picked.append({"key": v["key"], "name": v.get("name", ""), "language": v.get("iso_639_1")})
+    return picked[:limit]
+
+
+def pick_trailer(results):
+    """가장 좋은 예고편 1개 (없으면 None)"""
+    picked = pick_trailers(results, limit=1)
+    return picked[0] if picked else None
+
+
+def _videos(path):
+    data = get(path, _retries=1, _timeout=6, language="ko-KR", include_video_language=TRAILER_REQUEST_LANGS)
+    return data.get("results", [])
+
+
+def trailers(content_type, tmdb_id):
+    """작품의 YouTube 예고편 후보 목록 (없으면 []). 화면이 기다리므로 한 번만 짧게 시도.
+    시리즈는 작품 전체에 예고편이 없으면 시즌 1 예고편에서 찾음"""
+    kind = TMDB_KIND[content_type]
+    picked = pick_trailers(_videos(f"/{kind}/{tmdb_id}/videos"))
+    if not picked and content_type == "series":
+        try:
+            picked = pick_trailers(_videos(f"/tv/{tmdb_id}/season/1/videos"))
+        except TmdbError:
+            pass  # 시즌 정보가 없는 작품
+    return picked
+
+
+def trailer(content_type, tmdb_id):
+    """가장 좋은 예고편 1개 (없으면 None)"""
+    picked = trailers(content_type, tmdb_id)
+    return picked[0] if picked else None
 
 
 def genre_list(content_type):

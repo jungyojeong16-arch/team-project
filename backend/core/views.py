@@ -13,12 +13,20 @@ API 목록 (주소 앞에 /api/v1 이 붙음)
   GET  /contents/search/?q=    제목 검색 (2글자 이상, 최대 20개) — 장르·OTT 코드 포함
   GET  /contents/<id>/         작품 상세 + my{score, liked}
   POST /contents/<id>/watch/   [바로 보기] 시청 기록 {platform}   * 로그인 필요
+  GET  /contents/<id>/trailer/ YouTube 공식 예고편 {youtube_key, youtube_keys, name, language} (없으면 youtube_key: null) — 12/1 추가
 
   [5-1 평점]                                                 * 로그인 필요
   PUT    /contents/<id>/rating/          {score: 4.5, comment} 없으면 만들고 있으면 수정 (만들면 201)
   DELETE /contents/<id>/rating/          내 평점 삭제 (없으면 404)
   GET    /contents/<id>/rating-result/   내 평점 + 통합 랭킹(주간) 현재/이전 순위 + 주변 순위
   GET    /me/ratings/?type=&score=&sort=&page=   나의 평점 (3개씩) + 요약(좋아요·평점 수·평균)
+
+  [5-2 좋아요]                                               * 로그인 필요
+  PUT    /contents/<id>/like/            좋아요 (만들면 201, 이미 있으면 200)
+  DELETE /contents/<id>/like/            해제 (없어도 204)
+  GET    /me/likes/?type=&platform=&page=  좋아요 표시한 작품 (4개씩, 최근 좋아요순) + 요약
+  GET    /me/likes/ids/                  내가 좋아요한 작품 번호 전체 (카드 하트 채우기용)
+  POST   /me/likes/bulk-delete/          {content_ids: [..]} 한 번에 해제 (목록 편집)
 
   [6-1 통합 랭킹]
   GET  /rankings/?period=weekly|monthly&type=&platform=&genre=&offset=&limit=
@@ -44,6 +52,7 @@ API 목록 (주소 앞에 /api/v1 이 붙음)
 
 로그인이 필요한 API 는 요청 헤더에  Authorization: Token <토큰>  을 붙입니다.
 """
+from django.core.cache import cache
 from django.db import connection, transaction
 from django.db.models import Count
 from django.utils import timezone
@@ -55,7 +64,8 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from . import models as m
-from . import feedback, profile, ranking, recommend
+from . import feedback, profile, ranking, recommend, tmdb
+from . import likes as like_logic
 from . import rating as rating_logic
 from .common import contents_for_cards, filter_contents, page_bounds, paginate, save_rating
 from .curation import ALL_SITUATIONS, situation_label
@@ -256,6 +266,39 @@ def content_detail(request, content_id):
     return Response(data)
 
 
+TRAILER_CACHE_SECONDS = 60 * 60 * 24  # 예고편은 자주 안 바뀌어서 하루 동안 다시 묻지 않음 (없음도 저장)
+
+
+@api_view(["GET"])
+def content_trailer(request, content_id):
+    """작품의 YouTube 공식 예고편 (12/1 — 홈 오늘의 추천·작품 상세 팝업).
+
+    {youtube_key: 첫 후보, youtube_keys: [후보 최대 5개], name, language}
+    DB 에 저장하지 않고 TMDB videos 에서 찾아 하루 동안 기억함. TMDB 실패·키 없음·예고편 없음 → youtube_key null (화면은 대표 이미지만)
+    화면은 첫 후보가 퍼가기 금지 등으로 안 나오면 다음 후보로 넘어감
+    """
+    content = m.Content.objects.filter(pk=content_id).only("id", "tmdb_id", "content_type").first()
+    if content is None:
+        raise NotFound("작품을 찾을 수 없어요.")
+    empty = {"youtube_key": None, "youtube_keys": [], "name": "", "language": None}
+    if not content.tmdb_id:
+        return Response(empty)
+    cache_key = f"trailers:{content.content_type}:{content.tmdb_id}"
+    found = cache.get(cache_key)
+    if found is None:
+        try:
+            picked = tmdb.trailers(content.content_type, content.tmdb_id)
+        except tmdb.TmdbError:
+            return Response(empty)  # 잠깐 실패한 것은 기억하지 않음 (다음에 다시 시도)
+        found = (
+            {"youtube_key": picked[0]["key"], "youtube_keys": [p["key"] for p in picked], "name": picked[0]["name"], "language": picked[0]["language"]}
+            if picked
+            else empty
+        )
+        cache.set(cache_key, found, TRAILER_CACHE_SECONDS)
+    return Response(found)
+
+
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def content_watch(request, content_id):
@@ -358,6 +401,70 @@ def profile_summary(request):
     cards = rating_logic.cards_by_id([r.content_id for r in rows])
     data["recent_ratings"] = [_my_rating_payload(r, cards[r.content_id]) for r in rows]
     return Response(data)
+
+
+# -----------------------------------------------------------------------------
+# 5-2 좋아요 (정준교) — 목록은 core/likes.py
+# -----------------------------------------------------------------------------
+
+
+def _like_payload(like, card=None):
+    data = {"content_id": like.content_id, "liked": True, "liked_at": _local_iso(like.liked_at)}
+    if card is not None:
+        data["movie"] = ContentCardSerializer(card).data
+    return data
+
+
+@api_view(["PUT", "DELETE"])
+@permission_classes([IsAuthenticated])
+def content_like(request, content_id):
+    """PUT → 좋아요 (두 번 눌러도 1행, 만들면 201). DELETE → 해제 (없어도 204 — 화면은 이미 해제된 모양)"""
+    content = m.Content.objects.filter(pk=content_id).only("id").first()
+    if content is None:
+        raise NotFound("작품을 찾을 수 없어요.")
+    if request.method == "DELETE":
+        m.ContentLike.objects.filter(member=request.user, content=content).delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+    like, created = m.ContentLike.objects.get_or_create(member=request.user, content=content)
+    return Response(_like_payload(like), status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def my_likes(request):
+    """좋아요 표시한 작품 (FR2) — ?type=all|movie|series &platform=all|NETFLIX… &page=1 (4개씩, 최근 좋아요순)"""
+    count, rows, page, total_pages = like_logic.my_likes(request.user, request.query_params)
+    cards = rating_logic.cards_by_id([r.content_id for r in rows])
+    return Response(
+        {
+            "summary": rating_logic.summary(request.user),
+            "count": count,
+            "page": page,
+            "page_size": like_logic.PAGE_SIZE,
+            "total_pages": total_pages,
+            "results": [_like_payload(r, cards[r.content_id]) for r in rows],
+        }
+    )
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def my_like_ids(request):
+    """내가 좋아요한 작품 번호 전체 — 홈·랭킹 카드의 하트를 처음부터 채워 두려고"""
+    return Response({"content_ids": like_logic.liked_ids(request.user)})
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def my_likes_bulk_delete(request):
+    """목록 편집 (FR4) — {content_ids: [1, 2]} 한 번에 해제 → {deleted: 지운 개수}"""
+    ids = (request.data or {}).get("content_ids")
+    if not isinstance(ids, list) or not ids or not all(isinstance(i, int) and not isinstance(i, bool) for i in ids):
+        return Response({"content_ids": ["해제할 작품 번호 목록을 보내 주세요."]}, status=status.HTTP_400_BAD_REQUEST)
+    if len(ids) > like_logic.BULK_MAX:
+        return Response({"content_ids": [f"한 번에 {like_logic.BULK_MAX}개까지 해제할 수 있어요."]}, status=status.HTTP_400_BAD_REQUEST)
+    deleted, _ = m.ContentLike.objects.filter(member=request.user, content_id__in=ids).delete()
+    return Response({"deleted": deleted})
 
 
 # -----------------------------------------------------------------------------

@@ -4,6 +4,8 @@
 세대별 랭킹·추천을 시연하려면 평점이 많이 필요해서 가상 회원과 평점을 만듭니다.
   - 연령대 6개 × 10명 = 가상 회원 60명 (이메일 demo01@demo.viewfit.local ~ demo60@…)
   - 회원마다 작품 20~40개에 0.5 단위 평점, 마음에 든 작품 일부는 좋아요
+    작품이 200개보다 많으면 그만큼 늘림 (예: 600개 → 60~120개) — 작품마다 평점 수가 너무 적어져
+    세대별 랭킹·교차 평점(연령대마다 3개 이상)이 비지 않게 (12/1 정준교)
   - 연령대마다 좋아하는 장르를 다르게 해서 세대별 랭킹에 차이가 보이게 함
   - random seed 고정 → 몇 번을 실행해도 같은 결과
 
@@ -25,6 +27,8 @@ from core import models as m
 DEMO_DOMAIN = "demo.viewfit.local"
 PER_AGE_GROUP = 10
 SEED = 20261208  # 최종 발표일
+RATINGS_MIN, RATINGS_MAX = 20, 40  # 회원 1명이 평가하는 작품 수 (작품 200개 기준)
+BASE_CONTENTS = 200
 
 # 연령대별로 좋아하는 장르 (평점이 높게 나오는 쪽)
 AGE_TASTE = {
@@ -40,6 +44,12 @@ JOBS = [value for value, _ in m.Job.choices]
 
 def demo_members():
     return m.Member.objects.filter(email__endswith=f"@{DEMO_DOMAIN}")
+
+
+def ratings_range(content_count):
+    """회원 1명이 평가할 작품 수 범위 — 작품이 200개보다 많으면 비율만큼 늘림"""
+    scale = max(1.0, content_count / BASE_CONTENTS)
+    return round(RATINGS_MIN * scale), round(RATINGS_MAX * scale)
 
 
 def half_step(value):
@@ -83,6 +93,7 @@ class Command(BaseCommand):
         now = timezone.now()
         rating_rows, like_rows, pref_rows = [], [], []
         number = 0
+        low, high = ratings_range(len(contents))
 
         for age_group, taste in AGE_TASTE.items():
             for _ in range(PER_AGE_GROUP):
@@ -101,7 +112,7 @@ class Command(BaseCommand):
 
                 # 좋아하는 장르 작품을 더 자주 고름
                 weights = [3 if content_genres[c.id] & set(taste) else 1 for c in contents]
-                want = rng.randint(20, 40)
+                want = rng.randint(low, high)
                 picked = {}  # 순서를 지키면서 중복 없이
                 while len(picked) < want:
                     c = rng.choices(contents, weights=weights)[0]
