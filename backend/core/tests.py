@@ -1728,16 +1728,77 @@ class ProfileSummaryTests(APITestCase):
         self.assertEqual(res.status_code, 200, res.data)
         self.assertEqual(res.data["stats"], {"like_count": 0, "rating_count": 0, "rating_average": None})
         self.assertEqual(res.data["recent_ratings"], [])
-        self.assertEqual(res.data["taste"], {"basis": "none", "genres": [], "main_situation": None})  # 2단계 전
+        self.assertEqual(
+            res.data["taste"],
+            {"basis": "none", "genres": [], "main_situation": None, "main_situation_label": None, "headline": None, "keywords": []},
+        )  # 2단계 전 (headline·keywords·main_situation_label 은 12/1 Step 2)
         self.assertEqual(
             res.data["peer"],
             {"age_group": "20s", "age_group_label": "20대", "my_average": None, "peer_average": None, "difference": None, "compared_count": 0},
         )  # 3단계 전
+        self.assertIsNone(res.data["generation_preview"])  # FR6 — 평가한 작품이 없음
+        self.assertEqual(res.data["intro"], "과제 끝나면, 좋은 이야기 한 편.")  # D8 — 학생
         self.assertEqual(res.data["joined_at"], timezone.localdate().isoformat())
 
         nobody = Member.objects.create_user("np@x.kr", "무응답", "viewfit123!")  # 연령대 '응답 안 함'
         self.client.force_authenticate(nobody)
-        self.assertIsNone(self.client.get(self.URL).data["peer"])  # 화면에서 또래 비교 영역 숨김
+        res = self.client.get(self.URL)
+        self.assertIsNone(res.data["peer"])  # 화면에서 또래 비교 영역 숨김
+        self.assertEqual(res.data["intro"], "오늘도, 좋은 이야기 한 편.")  # D8 — 직업 응답 안 함
+
+    def test_intro_from_job(self):
+        """D8 (12/1) — 한 줄 소개는 설문 직업으로"""
+        from .profile import intro
+
+        for job, text in [("office", "퇴근하면, 좋은 이야기 한 편."), ("seeking", "쉬어 가는 날, 좋은 이야기 한 편."), ("etc", "오늘도, 좋은 이야기 한 편.")]:
+            self.assertEqual(intro(Member(job=job)), text)
+
+    def test_taste_words(self):
+        """FR3 취향 키워드 (12/1) — 장르 비율 상위 2개로 문장(을/를), 해시태그는 상위 장르 + 주로 찾는 상황 (최대 3개)"""
+        from .profile import taste_words
+
+        genres = [{"name": "드라마", "percent": 50}, {"name": "로맨스", "percent": 30}, {"name": "SF", "percent": 20}]
+        self.assertEqual(
+            taste_words(genres, None),
+            ("여운이 남는 이야기, 설레는 순간을 좋아해요", ["#여운", "#설렘", "#상상력"]),  # Figma 130:846 문장
+        )
+        self.assertEqual(
+            taste_words(genres, "혼자 보는 밤"),
+            ("여운이 남는 이야기, 설레는 순간을 좋아해요", ["#여운", "#설렘", "#혼자보는밤"]),
+        )
+        self.assertEqual(taste_words([{"name": "SF", "percent": 100}], None), ("상상 너머의 세계를 좋아해요", ["#상상력"]))  # 받침 없음 → 를
+        self.assertEqual(taste_words([], "퇴근 후"), (None, ["#퇴근길힐링"]))
+
+    def test_taste_headline_in_api(self):
+        """좋아요·4점 이상 작품 장르로 문장·키워드가 응답에 들어감"""
+        from .models import ContentGenre, Genre
+
+        romance, drama = Genre.objects.get(name="로맨스"), Genre.objects.get(name="드라마")
+        for content, genre in [(self.c[0], romance), (self.c[1], romance), (self.c[2], drama)]:
+            ContentGenre.objects.create(content=content, genre=genre)
+            Rating.objects.create(member=self.member, content=content, score=Decimal("4.5"))
+        taste = self.client.get(self.URL).data["taste"]
+        self.assertEqual(taste["headline"], "설레는 순간, 여운이 남는 이야기를 좋아해요")  # 로맨스 67% · 드라마 33%
+        self.assertEqual(taste["keywords"], ["#설렘", "#여운"])
+
+    def test_generation_preview(self):
+        """FR6 (12/1) — 내가 평가한 작품 중 20·30·40대 평가가 고른 작품 1개 + 내 점수, 카드에 연령대별 평균"""
+        raters = {
+            age: Member.objects.create_user(f"g{age}@x.kr", f"세대{age}", "viewfit123!", age_group=age)
+            for age in ["20s", "30s", "40s"]
+        }
+        # c[0]: 20·30·40대 모두 평가 / c[1]: 20대만 (연령대 1개라 후보 아님)
+        for age, score in [("20s", "3.5"), ("30s", "4.5"), ("40s", "5.0")]:
+            Rating.objects.create(member=raters[age], content=self.c[0], score=Decimal(score))
+        Rating.objects.create(member=raters["20s"], content=self.c[1], score=Decimal("3.0"))
+        Rating.objects.create(member=self.member, content=self.c[1], score=Decimal("2.0"))  # 더 최근에 평가했지만 후보 아님
+        Rating.objects.create(member=self.member, content=self.c[0], score=Decimal("4.5"))
+
+        preview = self.client.get(self.URL).data["generation_preview"]
+        self.assertEqual(preview["my_score"], 4.5)
+        self.assertEqual(preview["movie"]["title"], "프로필작품0")
+        by_age = {r["age_group"]: r["average"] for r in preview["movie"]["rating"]["by_age_group"]}
+        self.assertEqual((by_age["20s"], by_age["30s"], by_age["40s"]), (4.0, 4.5, 5.0))  # 20대는 나(4.5)와 평가자(3.5) 평균
 
     def test_login_required(self):
         """⑥ 로그인 안 하면 401"""

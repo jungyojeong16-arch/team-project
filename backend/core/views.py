@@ -421,11 +421,18 @@ def my_ratings(request):
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def profile_summary(request):
-    """프로필 화면 계산값 한 번에 — stats · recent_ratings(5-1 나의 평점과 같은 모양) · taste · peer · joined_at"""
+    """프로필 화면 계산값 한 번에 — stats · intro · recent_ratings(5-1 나의 평점과 같은 모양) · taste · peer ·
+    generation_preview({my_score, movie} — 12/1 FR6) · joined_at"""
     data = profile.profile_summary(request.user)
     rows = data["recent_ratings"]
-    cards = rating_logic.cards_by_id([r.content_id for r in rows])
+    preview = data["generation_preview"]
+    cards = rating_logic.cards_by_id([r.content_id for r in rows] + ([preview["content_id"]] if preview else []))
     data["recent_ratings"] = [_my_rating_payload(r, cards[r.content_id]) for r in rows]
+    if preview:
+        card = cards.get(preview["content_id"])
+        data["generation_preview"] = (
+            {"my_score": preview["my_score"], "movie": ContentCardSerializer(card).data} if card else None
+        )
     return Response(data)
 
 

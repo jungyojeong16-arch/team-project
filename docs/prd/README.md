@@ -37,7 +37,7 @@
 | [6-2](6-2_generation_ranking.md) | 세대별 랭킹 | 세대별 평점 | rating | P1 | 11/21 | 정준교 | ✅ 11/23 (정준교 PC 확인·화면 검수 ⬜) |
 | [7-1](7-1_tpo_recommend.md) | 맞춤 추천 (TPO·AI) | 맞춤 추천 | recommendation, content_tpo | P1 | 11/23~24 | 홍준화 | ✅ 11/19 (11/22 6-1과 합쳐 확인 · Figma 최종 비교 ✅ 12/1 · 한 줄 이유는 문장 틀 — LLM은 D10 이후 · 11/25 정확도 확인 ② `recommend_accuracy` ✅ — 12/1 작품 636개로 다시: TOP 10 4.1% > 랭킹 순 2.6% (가상 평점 방식 바뀌기 전 — 다시 잴 예정), ③ 실제 사람 평가는 12/1~2) |
 | [7-2](7-2_revisit_feedback.md) | 재방문 추천 피드백 | 재방문 추천 피드백 | recommendation, rating | P1 | 11/26 | 홍준화 | ✅ 11/22 (Figma 최종 비교 ✅ 12/1) |
-| [8-1](8-1_profile_taste.md) | 프로필·취향 수정 | 프로필 정보, 취향 수정 | member, genre_preference, rating, content_like | P1 | 11/27 | 정재준 | 🟡 취향 수정 ✅ · 프로필 요약 API ✅ · 프로필 화면 ⬜ |
+| [8-1](8-1_profile_taste.md) | 프로필·취향 수정 | 프로필 정보, 취향 수정 | member, genre_preference, rating, content_like | P1 | 11/27 | 정재준 | 🟡 취향 수정 ✅ · 프로필 요약 API ✅ · 프로필 화면 ✅ 12/1(홍준화) / 취향 수정 기억에 남는 작품 카드 모양 ⬜ · 화면 검수 ⬜ |
 | [8-2](8-2_interest_update.md) | 최근 관심사 반영 | 최근 관심사 반영 확인 | recommendation, watch_history | P2 | 11/30 | 정재준 | ⬜ |
 
 - 담당 = 그 프로그램의 PRD 확정·바이브 코딩·완료 기준 확인까지 맡는 사람. 각 PRD의 "함께 확인" = 결과를 같이 보고 의견을 주는 사람.
@@ -169,7 +169,7 @@ PRD 범위 안에서만 고치고, 고친 이유와 바뀐 파일을 알려줘.
 | D5 | 작품 상세 화면 | Figma에 없음 → **간단한 상세 팝업** | 4-1 |
 | D6 | content 테이블 칸 추가 | ✅ **11/17 반영** (DB 담당 정준교): `backdrop_url`, `age_rating`(ALL·7·12·15·19), `runtime_minutes`, `episode_count`, `tmdb_rating`, `tmdb_vote_count` — `import_tmdb`가 채움 | 2-1, 0-4 |
 | D7 | ranking 테이블 칸 추가 | ✅ **11/17 반영** (DB 담당 정준교): `score` DECIMAL(5,1), 0~100 (집계 당시 값이라 저장) | 6-1 |
-| D8 | 프로필 한 줄 소개("과제 끝나면, 좋은 이야기 한 편.") | ① 회원이 직접 입력(`member.bio` 추가) ② AI 자동 생성 | 8-1 |
+| D8 | 프로필 한 줄 소개("과제 끝나면, 좋은 이야기 한 편.") | ✅ **12/1 결정(홍준화): 설문 직업으로 만든 문장** (`profile.intro` — 학생 "과제 끝나면, 좋은 이야기 한 편.", 직장인 "퇴근하면, …"). DB 변경 없음 (① 회원 입력·② AI 생성은 안 함) | 8-1 |
 | D9 | 추천마다 다른 한 줄 이유 | ✅ **11/19 결정: ② 추천마다 `recommendation.reason`**(`VARCHAR(100)`, 마이그레이션 0005) — 같은 작품도 상황·취향마다 문장이 달라서. ERD 문서 반영 | 7-1 |
 | D10 | AI 문구에 쓸 LLM API와 키 | ✅ **11/19 결정: 지금은 문장 틀만** ("{상황}에 어울리는 {장르} 한 편", `core/curation.py`). LLM은 키·비용이 정해지면 `make_reason()` 안에 붙임 | 7-1 |
 | D11 | 상단 알림(종) 아이콘 | 범위 밖 (아이콘만 표시) | 0-3 |
