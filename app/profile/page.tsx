@@ -20,8 +20,8 @@ import type { Movie } from "../_lib/viewfit";
 /* ============================================================================
  * 8-1 내 프로필 — Figma "프로필 정보" 130:846 (docs/prd/8-1_profile_taste.md Step 2)
  *  위쪽 머리: 공용 <ProfileHeader active="profile"> (5-1 정준교) — 숫자는 profile-summary 의 stats
- *  왼쪽: 최근 좋아요 표시한 작품 4개(GET /me/likes/ 첫 페이지) · 최근 남긴 평점 3개(profile-summary)   ← 2단계
- *  오른쪽: 나의 시청 취향(장르 비율·주로 찾는 시청 상황) · 내 평점, 또래와 비교하면?               ← 3단계
+ *  왼쪽: 최근 좋아요 표시한 작품 4개(GET /me/likes/ 첫 페이지) · 최근 남긴 평점 3개(profile-summary)
+ *  오른쪽: 나의 시청 취향(장르 비율·주로 찾는 시청 상황) · 내 평점, 또래와 비교하면?(연령대 응답 안 함이면 숨김)
  *  빼는 것: 한 줄 소개(D8) · 취향 키워드 · 작품 1편 세대별 막대(FR6) · [프로필 수정] · 가입일
  *  Figma 와 다른 점: 머리 위 줄은 공용 부품 그대로 "← 내 프로필로 돌아가기" (돌아가기 문구 옵션 없음)
  * ========================================================================== */
@@ -141,13 +141,100 @@ function RecentRatingRow({ item }: { item: ProfileSummary["recent_ratings"][numb
   );
 }
 
-/** 2·3단계에서 채울 자리 — 불러오는 동안은 회색 상자가 깜빡임 */
-function Placeholder({ loading, height }: { loading: boolean; height: string }) {
-  return loading ? (
-    <div className={`animate-pulse rounded-xl bg-white/[0.05] ${height}`} role="status" aria-label="불러오는 중" />
-  ) : (
-    <div className={`rounded-xl border border-dashed border-white/[0.12] ${height}`} />
+/** 나의 시청 취향 — Figma 130:846 (장르 막대 3개 · 주로 찾는 시청 상황). 취향 키워드·한 줄 소개는 이번에 뺌 */
+function TasteCard({ taste }: { taste: ProfileSummary["taste"] }) {
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-6 rounded-xl border border-white/[0.08] bg-[#141416] p-6">
+        {taste.basis === "none" ? (
+          <p className="break-keep text-sm leading-[1.6] text-[#b3b1bc]">좋아요나 평점을 남기면 취향을 알려 드릴게요</p>
+        ) : (
+          <ul className="flex flex-col gap-3.5" aria-label="장르 비율 상위 3개">
+            {taste.genres.map((g) => (
+              <li key={g.name} className="grid grid-cols-[88px_minmax(0,1fr)_40px] items-center gap-3 text-[13px]">
+                <span className="truncate text-[#e5e3ec]">{g.name}</span>
+                <span className="h-1.5 overflow-hidden rounded-full bg-white/[0.08]" aria-hidden>
+                  <span className="block h-full rounded-full bg-gradient-to-r from-[#b99aff] to-[#c084fc]" style={{ width: `${g.percent}%` }} />
+                </span>
+                <span className="text-right text-xs tabular-nums text-[#777580]">{g.percent}%</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="flex flex-col gap-1.5 border-t border-white/[0.08] pt-5">
+          <p className="text-[11px] text-[#777580]">주로 찾는 시청 상황</p>
+          {taste.main_situation ? (
+            <p className="text-sm font-bold text-white">{taste.main_situation}</p>
+          ) : (
+            <p className="break-keep text-sm text-[#b3b1bc]">아직 없어요 · 맞춤 추천에서 상황을 골라 보세요</p>
+          )}
+        </div>
+      </div>
+      <p className="break-keep text-[11px] leading-[1.6] text-[#777580]">
+        {taste.basis === "survey" ? "설문에서 고른 선호 장르 기준이에요" : "좋아요 표시한 작품과 남긴 평점으로 취향을 알아가고 있어요."}
+      </p>
+    </div>
   );
+}
+
+/** 내 평점, 또래와 비교하면? — Figma 130:846 오른쪽 글자 부분 (작품 1편 세대별 막대 FR6 은 뺌) */
+function PeerCompare({ peer }: { peer: NonNullable<ProfileSummary["peer"]> }) {
+  const label = peer.age_group_label;
+  const diff = peer.difference;
+  return (
+    // Figma: 상자 없이 글자만 (작품 카드 오른쪽에 있던 부분)
+    <div className="flex flex-col gap-5">
+      {peer.compared_count === 0 || peer.my_average == null || diff == null ? (
+        <p className="break-keep text-sm leading-[1.6] text-[#b3b1bc]">아직 비교할 평점이 없어요</p>
+      ) : (
+        <>
+          <div className="flex flex-col gap-2">
+            <p className="text-xs text-[#777580]">나의 평점</p>
+            <p className="flex items-center gap-2 text-[34px] font-bold leading-none tabular-nums text-white">
+              <span className="text-[#facc15]" aria-hidden>
+                ★
+              </span>
+              {peer.my_average.toFixed(1)}
+            </p>
+          </div>
+          <div className="flex flex-col gap-1.5 border-t border-white/[0.08] pt-5">
+            <p className="text-[17px] font-bold leading-[1.5] text-[#b99aff]">
+              {diff === 0 ? (
+                <>
+                  {label} 평균과
+                  <br />
+                  같아요
+                </>
+              ) : (
+                <>
+                  {label} 평균보다
+                  <br />
+                  {Math.abs(diff).toFixed(1)}점 {diff > 0 ? "높아요" : "낮아요"}
+                </>
+              )}
+            </p>
+            <p className="text-[11px] text-[#777580]">
+              같은 작품 {peer.compared_count}편 기준 · {label} 평균 ★{peer.peer_average?.toFixed(1) ?? "–"}
+            </p>
+          </div>
+        </>
+      )}
+      <p className="break-keep text-[13px] leading-[1.7] text-[#b3b1bc]">
+        같은 작품도 다른 감상.
+        <br />
+        내 취향과 세대별 평점을 함께 살펴보세요.
+      </p>
+      <Link href="/generation" className="flex items-center gap-1 self-start text-xs text-[#b3b1bc] transition hover:text-white">
+        세대별 평점 더 보기
+        <ChevronRight className="size-3.5" aria-hidden />
+      </Link>
+    </div>
+  );
+}
+
+/** 불러오는 동안 깜빡이는 회색 상자 */
+function Skeleton({ height }: { height: string }) {
+  return <div className={`animate-pulse rounded-xl bg-white/[0.05] ${height}`} role="status" aria-label="불러오는 중" />;
 }
 
 export default function ProfilePage() {
@@ -227,7 +314,7 @@ export default function ProfilePage() {
             <div className="flex min-w-0 flex-col gap-12">
               <Section title="최근 좋아요 표시한 작품" description="보고 싶은 순간을 위해 모아둔 나만의 리스트" link={{ label: "좋아요 전체보기", href: PROFILE_LINKS.likes }}>
                 {!data ? (
-                  <Placeholder loading={loading} height="h-[360px]" />
+                  <Skeleton height="h-[360px]" />
                 ) : data.likes.results.length === 0 ? (
                   <EmptyState title="아직 좋아요 표시한 작품이 없어요" description="마음에 드는 작품의 하트를 눌러 모아 보세요." action={BROWSE} />
                 ) : (
@@ -241,7 +328,7 @@ export default function ProfilePage() {
               </Section>
               <Section title="최근 남긴 평점" description="내가 본 이야기, 내가 느낀 만큼" link={{ label: "평점 전체보기", href: PROFILE_LINKS.ratings }}>
                 {!data ? (
-                  <Placeholder loading={loading} height="h-[336px]" />
+                  <Skeleton height="h-[336px]" />
                 ) : data.summary.recent_ratings.length === 0 ? (
                   <EmptyState title="아직 남긴 평점이 없어요" description="작품을 눌러 상세 정보에서 별점을 남겨 보세요." action={BROWSE} />
                 ) : (
@@ -256,14 +343,12 @@ export default function ProfilePage() {
             </div>
             <div className="flex min-w-0 flex-col gap-12">
               <Section title="나의 시청 취향" link={{ label: "취향 수정", href: PROFILE_LINKS.taste }}>
-                {/* TODO(8-1 Step 2 3단계): data.summary.taste 장르 막대 3개 · 주로 찾는 시청 상황 */}
-                <Placeholder loading={loading} height="h-[240px]" />
+                {data ? <TasteCard taste={data.summary.taste} /> : <Skeleton height="h-[240px]" />}
               </Section>
               {/* 연령대 '응답 안 함'(peer null)이면 영역 전체를 숨김 */}
               {(loading || data?.summary.peer) && (
                 <Section title="내 평점, 또래와 비교하면?">
-                  {/* TODO(8-1 Step 2 3단계): data.summary.peer — Figma 오른쪽 글자 부분 모양 */}
-                  <Placeholder loading={loading} height="h-[260px]" />
+                  {data?.summary.peer ? <PeerCompare peer={data.summary.peer} /> : <Skeleton height="h-[260px]" />}
                 </Section>
               )}
             </div>
