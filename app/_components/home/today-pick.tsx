@@ -20,7 +20,7 @@ import { MuteToggle, TrailerPlayer } from "../trailer-player";
 
 /* ============================================================================
  * 0-4 홈 ① 오늘의 추천 (Figma Home Feed "Hero (TPO)" 9:6 — 높이 720)
- * 배경: 작품 대표 이미지(backdrop_url) → 화면에 4초 머물면 공식 예고편(소리 끔, 오른쪽 아래 소리 버튼)이 이어서 재생
+ * 배경: 작품 대표 이미지(backdrop_url) → 화면에 2초 머물면 공식 예고편(소리 끔, 오른쪽 아래 소리 버튼)이 이어서 재생
  *       끝나면 다시 대표 이미지. 예고편·이미지가 없으면 Figma 처럼 깊은 바다 빛 번짐 (12/1 정준교 요청 — 넷플릭스 방식)
  *       화면에서 벗어나거나(스크롤·다른 탭) 상세 팝업을 열면 멈춤
  * 데이터 연결: 7-1 맞춤 추천 — 추천 1위 작품 + 한 줄 문구
@@ -32,7 +32,7 @@ function Glow({ className, color }: { className: string; color: string }) {
 }
 
 /** 화면에 이만큼 머물면 예고편 시작 (ms) */
-const DWELL_MS = 4000;
+const DWELL_MS = 2000; // 12/1 정준교 요청 4초 → 2초
 
 /** 대표 이미지 → 머물면 예고편 → 끝나면 대표 이미지 */
 function useHeroTrailer(movieId: number, section: RefObject<HTMLElement | null>) {
@@ -137,7 +137,6 @@ export function TodayPick({ hero, user, tpo }: { hero: HeroCuration; user: UserP
           youtubeKey={trailer.youtubeKey}
           title={movie.title}
           muted={trailer.muted}
-          cover
           onPlaying={trailer.onPlaying}
           onEnded={trailer.onEnded}
           onError={trailer.onError}

@@ -8,33 +8,38 @@ import { useCallback, useEffect, useRef, useState } from "react";
  *
  *  <TrailerPlayer youtubeKey muted onPlaying onEnded onError />
  *   - 예고편만 보여 줌: 재생 막대·건너뛰기·일시정지 없음, 영상을 눌러도 아무 일 없음, 키보드 조작 없음 (12/1 정준교 요청)
- *   - 재생이 시작되기 전에는 보이지 않음(opacity 0) → 뒤의 대표 이미지가 보이다가 자연스럽게 바뀜
+ *   - YouTube 가 영상 위에 그리는 제목·채널(위), 로고·"동영상 더보기"(아래)는 끌 수 있는 설정이 없음 →
+ *     영상 틀을 상자보다 위아래로 CROP_PX 씩 크게 만들어 그 띠가 상자 밖으로 잘리게 함 (12/1 정준교 요청)
+ *   - 재생 시작 직후 가운데 ‖ 표시가 잠깐 뜨므로, 재생이 시작되고 REVEAL_MS 뒤에 보이게 함 → 그 전까지는 뒤의 대표 이미지
  *   - 끝나면 onEnded, 재생할 수 없는 영상(퍼가기 금지·삭제)이면 onError → 부모가 다음 후보나 대표 이미지로
  *   - 소리: muted 를 바꾸면 그대로 켜고 끔. 소리 끔으로 바꿀 때는 재생도 다시 시도(소리 있는 자동 재생이 막혔을 때)
  *   - YouTube 스크립트를 따로 불러오지 않고 postMessage 로 명령·상태를 주고받음
  * ========================================================================== */
 
 const YT_ORIGINS = ["https://www.youtube-nocookie.com", "https://www.youtube.com"];
+/** 위아래로 상자 밖에 숨길 높이(px). YouTube 제목 띠 ≈ 70px, 아래 로고 띠 ≈ 85px 보다 넉넉히 */
+const CROP_PX = 110;
+/** 재생이 시작되고 이만큼 뒤에 보이기 — 가운데 ‖ 표시가 사라진 뒤 */
+const REVEAL_MS = 1200;
 
 type Props = {
   youtubeKey: string;
   title: string;
   muted: boolean;
-  /** 홈 배경처럼 상자를 꽉 채울 때(cover) — 영상 가장자리가 조금 잘리더라도 빈 곳이 없게 */
-  cover?: boolean;
   onPlaying?: () => void;
   onEnded?: () => void;
   onError?: () => void;
   className?: string;
 };
 
-export function TrailerPlayer({ youtubeKey, title, muted, cover = false, onPlaying, onEnded, onError, className = "" }: Props) {
+export function TrailerPlayer({ youtubeKey, title, muted, onPlaying, onEnded, onError, className = "" }: Props) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [visible, setVisible] = useState(false);
   const callbacks = useRef({ onPlaying, onEnded, onError });
   callbacks.current = { onPlaying, onEnded, onError };
   // 처음 주소의 mute= 값 (바뀌어도 주소는 그대로 두고 명령으로 바꿈 — 주소가 바뀌면 처음부터 다시 재생됨)
   const [initialMuted] = useState(muted);
+  const revealTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const send = useCallback((func: string) => {
     frame.current?.contentWindow?.postMessage(JSON.stringify({ event: "command", func, args: [] }), "*");
@@ -65,14 +70,17 @@ export function TrailerPlayer({ youtubeKey, title, muted, cover = false, onPlayi
             ? (data.info as { playerState?: number }).playerState
             : undefined;
       if (state === 1) {
-        setVisible(true);
+        if (!revealTimer.current) revealTimer.current = setTimeout(() => setVisible(true), REVEAL_MS);
         callbacks.current.onPlaying?.();
       } else if (state === 0) {
         callbacks.current.onEnded?.();
       }
     };
     window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
+    return () => {
+      window.removeEventListener("message", onMessage);
+      if (revealTimer.current) clearTimeout(revealTimer.current);
+    };
   }, []);
 
   const params = new URLSearchParams({
@@ -89,9 +97,9 @@ export function TrailerPlayer({ youtubeKey, title, muted, cover = false, onPlayi
   });
 
   return (
-    // cover: 감싼 상자 크기(cqw·cqh) 기준으로 16:9 영상을 꽉 채움 — 홈 오늘의 추천은 높이 720px 라 화면 높이(vh) 기준이면 어긋남
+    // 감싼 상자 크기(cqw·cqh) 기준으로 16:9 영상을 꽉 채우고, 위아래 CROP_PX 만큼 더 크게 → YouTube 띠가 상자 밖으로
     <div
-      className={`pointer-events-none overflow-hidden transition-opacity duration-700 ${cover ? "[container-type:size]" : ""} ${visible ? "opacity-100" : "opacity-0"} ${className}`}
+      className={`pointer-events-none overflow-hidden transition-opacity duration-700 [container-type:size] ${visible ? "opacity-100" : "opacity-0"} ${className}`}
     >
       <iframe
         ref={frame}
@@ -101,11 +109,11 @@ export function TrailerPlayer({ youtubeKey, title, muted, cover = false, onPlayi
         allow="autoplay; encrypted-media"
         // 상태를 받으려면 불러온 뒤 "듣고 있어요" 를 한 번 보내야 함
         onLoad={() => frame.current?.contentWindow?.postMessage(JSON.stringify({ event: "listening", id: youtubeKey }), "*")}
-        className={
-          cover
-            ? "absolute left-1/2 top-1/2 h-[max(100cqh,56.25cqw)] w-[max(100cqw,177.78cqh)] -translate-x-1/2 -translate-y-1/2 border-0"
-            : "absolute inset-0 h-full w-full border-0"
-        }
+        className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 border-0"
+        style={{
+          height: `calc(max(100cqh, 56.25cqw) + ${CROP_PX * 2}px)`,
+          width: `calc((max(100cqh, 56.25cqw) + ${CROP_PX * 2}px) * 16 / 9)`,
+        }}
       />
     </div>
   );
