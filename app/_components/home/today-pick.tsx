@@ -3,7 +3,7 @@
 import { ClipboardList, Info, Play, Sparkles, Star } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { fetchTrailerKey } from "../../_lib/trailer";
+import { fetchTrailerKeys } from "../../_lib/trailer";
 import {
   AGE_GROUP_META,
   TIME_SLOT_LABEL,
@@ -39,7 +39,8 @@ function useHeroTrailer(movieId: number, section: RefObject<HTMLElement | null>)
   const [inView, setInView] = useState(false);
   const [pageVisible, setPageVisible] = useState(true);
   const [detailOpen, setDetailOpen] = useState(false);
-  const [youtubeKey, setYoutubeKey] = useState<string | null>(null);
+  const [keys, setKeys] = useState<string[]>([]);
+  const [index, setIndex] = useState(0); // 퍼가기 금지 등으로 안 나오면 다음 후보
   const [ended, setEnded] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(true);
@@ -66,20 +67,25 @@ function useHeroTrailer(movieId: number, section: RefObject<HTMLElement | null>)
   // 작품이 바뀌면 처음부터
   useEffect(() => {
     setEnded(false);
-    setYoutubeKey(null);
+    setKeys([]);
+    setIndex(0);
   }, [movieId]);
 
   const canPlay = inView && pageVisible && !detailOpen && !ended;
   useEffect(() => {
     setPlaying(false);
     if (!canPlay) {
-      setYoutubeKey(null);
+      setKeys([]);
       return;
     }
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return; // 움직임 줄이기 설정이면 이미지만
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      fetchTrailerKey(movieId, controller.signal).then((key) => !controller.signal.aborted && setYoutubeKey(key));
+      fetchTrailerKeys(movieId, controller.signal).then((found) => {
+        if (controller.signal.aborted) return;
+        setIndex(0);
+        setKeys(found);
+      });
     }, DWELL_MS);
     return () => {
       clearTimeout(timer);
@@ -88,7 +94,7 @@ function useHeroTrailer(movieId: number, section: RefObject<HTMLElement | null>)
   }, [canPlay, movieId]);
 
   return {
-    youtubeKey: canPlay ? youtubeKey : null,
+    youtubeKey: canPlay ? (keys[index] ?? null) : null,
     playing,
     muted,
     toggleMute: () => setMuted((m) => !m),
@@ -96,6 +102,10 @@ function useHeroTrailer(movieId: number, section: RefObject<HTMLElement | null>)
     onEnded: () => {
       setPlaying(false);
       setEnded(true);
+    },
+    onError: () => {
+      setPlaying(false);
+      setIndex((i) => i + 1); // 다음 후보, 없으면 youtubeKey 가 null → 대표 이미지
     },
   };
 }
@@ -130,6 +140,7 @@ export function TodayPick({ hero, user, tpo }: { hero: HeroCuration; user: UserP
           cover
           onPlaying={trailer.onPlaying}
           onEnded={trailer.onEnded}
+          onError={trailer.onError}
           className="absolute inset-0"
         />
       )}

@@ -1,11 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useId, useState } from "react";
-import { AGE_GROUPS, AGE_GROUP_META, PLATFORM_STYLES, formatAgeRating, formatCount, recordWatch, type Movie, type Platform, type PlatformCode } from "../_lib/viewfit";
-import { fetchTrailerKey } from "../_lib/trailer";
+import { AGE_GROUPS, AGE_GROUP_META, PLATFORM_STYLES, SCROLLBAR_HIDE, formatAgeRating, formatCount, recordWatch, type Movie, type Platform, type PlatformCode } from "../_lib/viewfit";
+import { fetchTrailerKeys } from "../_lib/trailer";
 import { Modal } from "./modal";
 import { PlatformBadge } from "./platform-badge";
-import { TrailerPlayer } from "./trailer-player";
+import { MuteToggle, TrailerPlayer } from "./trailer-player";
 
 /* ============================================================================
  * 4-1 작품 상세 · 공통 오버레이 (Figma "ViewFit 작품 상세 · 공통 오버레이" 375:1666,
@@ -17,6 +17,7 @@ import { TrailerPlayer } from "./trailer-player";
  * 어느 화면에서든:  openContentDetail(movie, "오늘의 통합 OTT랭킹 TOP 10 · 1위")
  * 팝업은 SiteShell 안의 <ContentDetailHost /> 가 띄웁니다 (로그인 창과 같은 방식).
  * 맨 위: 작품 대표 이미지 → 공식 예고편이 바로 재생 (12/1 정준교 요청, 예고편이 없으면 이미지만. Figma 에는 없는 영역)
+ *   예고편만 보여 줌 — 재생 막대·건너뛰기 없음, 오른쪽 아래 소리 버튼만. 팝업 오른쪽 스크롤 막대는 숨김(스크롤은 됨)
  * ========================================================================== */
 
 const OPEN_EVENT = "viewfit:content-detail";
@@ -84,14 +85,25 @@ function ContentDetailModal({ movie, context, onClose }: { movie: Movie; context
   const platforms = movie.platforms.slice(0, MAX_PLATFORMS);
   const [focused, setFocused] = useState<Platform | undefined>(platforms[0]);
   const [copied, setCopied] = useState(false);
-  const [trailerKey, setTrailerKey] = useState<string | null>(null);
+  const [trailerKeys, setTrailerKeys] = useState<string[]>([]);
+  const [trailerIndex, setTrailerIndex] = useState(0); // 퍼가기 금지 등으로 안 나오면 다음 후보
   const [trailerDone, setTrailerDone] = useState(false);
+  const [trailerPlaying, setTrailerPlaying] = useState(false);
+  const [muted, setMuted] = useState(false); // 팝업을 연 것 자체가 클릭이라 소리 켜고 시작
+  const trailerKey = trailerDone ? null : (trailerKeys[trailerIndex] ?? null);
 
   useEffect(() => {
     const controller = new AbortController();
-    fetchTrailerKey(movie.id, controller.signal).then((key) => !controller.signal.aborted && setTrailerKey(key));
+    fetchTrailerKeys(movie.id, controller.signal).then((keys) => !controller.signal.aborted && setTrailerKeys(keys));
     return () => controller.abort();
   }, [movie.id]);
+
+  // 브라우저가 소리 있는 자동 재생을 막아 2.5초 안에 시작하지 않으면 → 소리 끄고 재생 (소리 버튼으로 켤 수 있음)
+  useEffect(() => {
+    if (!trailerKey || trailerPlaying) return;
+    const t = setTimeout(() => setMuted(true), 2500);
+    return () => clearTimeout(t);
+  }, [trailerKey, trailerPlaying]);
 
   const meta = [
     movie.release_year,
@@ -121,7 +133,7 @@ function ContentDetailModal({ movie, context, onClose }: { movie: Movie; context
       onClose={onClose}
       labelledBy={titleId}
       backdropClassName="bg-black/[0.72]"
-      panelClassName="bg-[linear-gradient(180deg,#14213a_0%,#0d111b_46.75%,#0d111b_85%)]"
+      panelClassName={`bg-[linear-gradient(180deg,#14213a_0%,#0d111b_46.75%,#0d111b_85%)] ${SCROLLBAR_HIDE}`}
       eyebrow={
         <div className="flex h-8 items-center gap-1.5">
           {platforms.map((p) => (
@@ -131,21 +143,30 @@ function ContentDetailModal({ movie, context, onClose }: { movie: Movie; context
       }
     >
       <div className="flex flex-col gap-5 pt-3">
-        {/* 대표 이미지 → 예고편 (12/1). 팝업을 연 것 자체가 클릭이라 소리 켜고 재생을 시도하고,
-            브라우저가 막으면 2.5초 뒤 플레이어를 보여 줘서 ▶ 를 직접 누를 수 있게 */}
-        {(movie.backdrop_url || trailerKey) && (
+        {/* 대표 이미지 → 예고편 (12/1). 예고편만 보여 주고 재생 막대는 없음, 끝나면 대표 이미지 */}
+        {(movie.backdrop_url || trailerKeys.length > 0) && (
           <div className="relative aspect-video w-full overflow-hidden rounded-[10px] bg-black">
             {movie.backdrop_url && <img src={movie.backdrop_url} alt="" className="absolute inset-0 h-full w-full object-cover" />}
-            {trailerKey && !trailerDone && (
+            {trailerKey && (
               <TrailerPlayer
+                key={trailerKey}
                 youtubeKey={trailerKey}
                 title={movie.title}
-                muted={false}
-                controls
-                revealAfterMs={2500}
-                onEnded={() => setTrailerDone(true)}
+                muted={muted}
+                onPlaying={() => setTrailerPlaying(true)}
+                onEnded={() => {
+                  setTrailerPlaying(false);
+                  setTrailerDone(true);
+                }}
+                onError={() => {
+                  setTrailerPlaying(false);
+                  setTrailerIndex((i) => i + 1);
+                }}
                 className="absolute inset-0"
               />
+            )}
+            {trailerKey && trailerPlaying && (
+              <MuteToggle muted={muted} onToggle={() => setMuted((m) => !m)} className="absolute bottom-3 right-3 size-9" />
             )}
           </div>
         )}
