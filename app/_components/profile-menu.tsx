@@ -2,14 +2,16 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { ArrowRight, Bookmark, ChevronRight, LogOut, SlidersHorizontal, Star, User, UserRound, X } from "lucide-react";
 import { signOut, type Account } from "../_lib/account";
 import { PROFILE_LINKS } from "../_lib/catalog";
+import { fetchMyRatings } from "../_lib/rating";
 
 /* ============================================================================
  * 0-3 FR2 프로필 메뉴 (Figma "Profile Sidebar" 40:1850 — 오른쪽에서 밀려 나오는 360px 패널)
- * 좋아요·평점 개수는 5-1·5-2 가 만들어지면 counts 로 넘겨 줍니다 (없으면 숨김).
+ * 좋아요·평점 개수: 메뉴를 열 때마다 GET /api/v1/me/ratings/ 의 summary 로 채움 (12/1, 5-1·5-2). 못 불러오면 숨김.
+ *   counts 를 넘기면 그 값을 먼저 씀
  * ========================================================================== */
 
 export function ProfileMenu({
@@ -24,6 +26,19 @@ export function ProfileMenu({
   counts?: { likes?: number; ratings?: number };
 }) {
   const router = useRouter();
+  const [loaded, setLoaded] = useState<{ likes: number; ratings: number } | null>(null);
+
+  // 열 때마다 새로 (다른 화면에서 좋아요·평점을 바꿨을 수 있음)
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    fetchMyRatings({}, controller.signal)
+      .then(({ summary }) => setLoaded({ likes: summary.like_count, ratings: summary.rating_count }))
+      .catch(() => {});
+    return () => controller.abort();
+  }, [open]);
+  const likeCount = counts?.likes ?? loaded?.likes;
+  const ratingCount = counts?.ratings ?? loaded?.ratings;
 
   useEffect(() => {
     if (!open) return;
@@ -43,8 +58,8 @@ export function ProfileMenu({
   };
 
   const items = [
-    { href: PROFILE_LINKS.likes, icon: Bookmark, label: "좋아요 표시한 작품", count: counts?.likes },
-    { href: PROFILE_LINKS.ratings, icon: Star, label: "나의 평점", count: counts?.ratings },
+    { href: PROFILE_LINKS.likes, icon: Bookmark, label: "좋아요 표시한 작품", count: likeCount },
+    { href: PROFILE_LINKS.ratings, icon: Star, label: "나의 평점", count: ratingCount },
     { href: PROFILE_LINKS.taste, icon: SlidersHorizontal, label: "취향 수정", count: undefined },
   ];
 

@@ -2,7 +2,7 @@
 
 | 항목 | 내용 |
 |---|---|
-| 상태 | ✅ 완료 (11/22) — API 2개, 홈 팝업(Figma 145:2341), "아직 못 봤어요" 작품은 다시 추천 · 화면 검수 대기(정재준) |
+| 상태 | ✅ 완료 (11/22) — API 2개, 홈 팝업(Figma 145:2341), "아직 못 봤어요" 작품은 다시 추천 · 12/1 Figma 최종 비교 ✅(홍준화 — 같음) · 정재준 서버 화면 검수 남음 |
 | Figma | [재방문 추천 피드백](https://www.figma.com/design/MCj90ViECjscPBHzbGNyqq?node-id=145-2341) (홈 위에 뜨는 팝업) |
 | 코드 | `backend/core/feedback.py`(팝업 조건·답 저장), `views.py`(pending_feedback, submit_feedback), 평점 저장 `common.save_rating()`·입력 검사 `serializers.RatingInputSerializer`(5-1 과 같이 씀), `app/_components/feedback-modal.tsx`, `app/_lib/feedback.ts`, 홈 `app/page.tsx`, 테스트 `RevisitFeedbackTests` |
 | 테이블 | `recommendation.feedback`(pending → rated / not_watched), `rating`(score, comment) |
@@ -53,7 +53,7 @@
 - [x] 3.5점 + 한마디 보내기 → `rating`에 3.5, `recommendation.feedback=rated` (11/22 브라우저: 4번째 별 왼쪽 반 클릭 → "3.5 / 5 선택됨", 평가 당시 연령대도 저장)
 - [x] 못 봤어요 → `feedback=not_watched`, `rating` 행 없음 (+ 다음 추천 후보로 돌아옴)
 - [x] 나중에 할게요 → 같은 방문 중엔 안 뜨고, 브라우저를 다시 열면 뜬다 (sessionStorage `viewfit.feedback.later`)
-- [ ] 화면이 Figma 145:2341 과 같다 — 1000px·375px 확인(너비 600, 여백 32, 모서리 20, 별 44px), 정재준 검수 대기. Figma 와 다른 점: 작품 줄 추가(FR1), 입력 칸 둘째 줄 "추천 작품에 반영됩니다" → "남긴 글은 내 평점과 함께 저장돼요"(한마디는 추천 계산에 쓰이지 않음)
+- [x] 화면이 Figma 145:2341 과 같다 — 1000px·375px 확인(너비 600, 여백 32, 모서리 20, 별 44px). **12/1 홍준화 Figma 최종 비교**: 머리줄·제목·별 5개(3.5 선택 모양)·"3.5 / 5 선택됨"·못 봤어요·한마디 칸·버튼 모두 같음. 정재준 서버 검수는 남음. Figma 와 다른 점: 작품 줄 추가(FR1), 입력 칸 둘째 줄 "추천 작품에 반영됩니다" → "남긴 글은 내 평점과 함께 저장돼요"(한마디는 추천 계산에 쓰이지 않음)
 
 ## 7. 범위 밖
 - 이메일·앱 푸시로 피드백 요청

@@ -2,7 +2,7 @@
 
 | 항목 | 내용 |
 |---|---|
-| 상태 | 🟡 코드 완료 (11/17, Step 1~3) · 실제 TMDB로 영화 20 + 시리즈 20 수집 확인 (OTT 6개 이름 연결·장르 번호 일치, 다시 실행 시 수정만) · 정준교 PC 수집 ✅ 11/21(TMDB 짧은 API 키로 동작 확인) · 홍준화 PC 수집 ✅(영화 100·시리즈 100, 11/23 DB 확인) · OTT 검색 주소 열어 보기 11/23 🟡 — 디즈니+ 바로가기 고장 → **12/1 디즈니+ 첫 화면으로 고침**(아래 6번, 이미 모은 DB 는 `import_tmdb --relink`) · 정재준 PC 수집 ✅ 11/29 · 서버 수집 ✅ 11/30(정준교) · Step 4(D6 칸) ✅ 11/17 — 이미 수집한 PC는 `import_tmdb` 를 한 번 더 실행하면 새 칸이 채워짐 |
+| 상태 | 🟡 **12/1 가상 평점을 실제 TMDB 평점 바탕으로**(서버 `seed_demo`·`build_rankings` 다시) · **12/1 한국 작품·명작 따로 수집 추가**(기본 영화·시리즈 각각 인기 150 + 한국 100 + 명작 50, 가상 평점도 작품 수만큼 늘림 — 서버 다시 수집 필요) · 코드 완료 (11/17, Step 1~3) · 실제 TMDB로 영화 20 + 시리즈 20 수집 확인 (OTT 6개 이름 연결·장르 번호 일치, 다시 실행 시 수정만) · 정준교 PC 수집 ✅ 11/21(TMDB 짧은 API 키로 동작 확인) · 홍준화 PC 수집 ✅(영화 100·시리즈 100, 11/23 DB 확인) · OTT 검색 주소 열어 보기 11/23 🟡 — 디즈니+ 바로가기 고장 → **12/1 디즈니+ 첫 화면으로 고침**(아래 6번, 이미 모은 DB 는 `import_tmdb --relink`) · 정재준 PC 수집 ✅ 11/29 · 서버 수집 ✅ 11/30(정준교) · Step 4(D6 칸) ✅ 11/17 — 이미 수집한 PC는 `import_tmdb` 를 한 번 더 실행하면 새 칸이 채워짐 |
 | Figma | 화면 없음 (관리자 명령). 모든 화면의 작품 카드가 이 데이터를 씀 |
 | 코드 | `backend/core/tmdb.py`, `backend/core/management/commands/import_tmdb.py`, `seed_demo.py`, 테스트 `tests.py`(ImportTmdbTests, SeedDemoTests) |
 | 테이블 | `content`, `genre`, `content_genre`, `ott_platform`, `content_platform`, `tpo`, `content_tpo` (+ 시연용 `member`, `rating`) |
@@ -21,14 +21,14 @@
 ## 3. 기능 요구사항
 | ID | 내용 | 구분 |
 |---|---|---|
-| FR1 | `python manage.py import_tmdb` : 한국어(ko-KR)로 인기 영화·시리즈를 가져와 `content`에 저장 (기본 영화 100 + 시리즈 100 = 200개, 11/17 변경 · `--movies 500 --series 500` 으로 1,000개) | 필수 |
+| FR1 | `python manage.py import_tmdb` : 한국어(ko-KR)로 인기 영화·시리즈를 가져와 `content`에 저장 (11/17 기본 영화 100 + 시리즈 100. **12/1 변경**: 인기순만으로는 한국 작품·옛날 명작이 거의 안 들어와서 영화·시리즈 각각 **요즘 인기 150(`--movies`·`--series`) + 한국어 작품 100(`--korean`, 반은 인기순·반은 평가 많은 순) + 평가 많은 명작 50(`--classic`)** = 최대 600개, 겹치면 한 번만) | 필수 |
 | FR2 | 같은 작품을 다시 가져오면 새로 만들지 않고 **수정** (`tmdb_id` + `content_type` 기준) | 필수 |
 | FR3 | TMDB 장르 → ViewFit 장르 12개로 연결해 `content_genre` 저장 (아래 표) | 필수 |
 | FR4 | TMDB 한국(KR) 제공처 정보로 `content_platform` 저장. ViewFit 6개 OTT만 | 필수 |
 | FR5 | `deeplink_url`: 각 OTT의 작품 검색 주소 + 제목 (예: 넷플릭스 검색 결과로 이동) | 필수 |
 | FR6 | 장르 → 상황(TPO) 규칙으로 `content_tpo` 저장 (아래 표) | 필수 |
 | FR7 | 6개 OTT 중 어디에도 없는 작품은 저장하지 않음 (OTT 큐레이션 서비스라서) | 필수 |
-| FR8 | `python manage.py seed_demo` : 연령대별 가상 회원 60명(`@demo.viewfit.local`)과 평점·좋아요 생성. `--clear` 로 전부 삭제 | 필수 |
+| FR8 | `python manage.py seed_demo` : 연령대별 가상 회원 60명(`@demo.viewfit.local`)과 평점·좋아요 생성. `--clear` 로 전부 삭제. 회원 1명이 평가하는 작품 수 20~40개는 작품 200개 기준이고, 작품이 더 많으면 비율만큼 늘림(600개 → 60~120개, 12/1). **점수는 실제 TMDB 평점 바탕**(TMDB 평점 ÷ 2 중심, 평가 수 적으면 보정, 연령대 좋아하는 장르 ±), **유명한(TMDB 평가 수 많은) 작품일수록 더 많이 평가** (12/1) | 필수 |
 | FR9 | 화면 맨 아래 TMDB 로고와 출처 문구 ("This product uses the TMDB API but is not endorsed or certified by TMDB.") | 필수 |
 | FR10 | ✅ (11/17 D6 반영) `backdrop_url`, `age_rating`, `runtime_minutes`, `episode_count`, `tmdb_rating`, `tmdb_vote_count` 도 저장 | 선택 |
 

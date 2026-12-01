@@ -20,6 +20,8 @@
 4. 보낸 프롬프트는 `docs/prompts/<번호>_<이름>.md` 에 기록 (양식: `docs/prompts/README.md`)
 5. 커밋 메시지: `feat(6-2 세대별 랭킹): 한 줄 요약` + 본문에 `요청: 이름` 한 줄
 6. 공용 브랜치 `claude/viewfit-project-planning-qiqv1h` 에 push. 새 브랜치를 만들었다면 WORKLOG에 브랜치 이름과 이유를 적기
+7. **서버 반영** (11/30부터 AWS 서버 운영): push 뒤 사용자에게 "서버에서 `bash /srv/viewfit/deploy/update.sh` 실행 → 서버 주소에서 확인"이라고 알려 주기.
+   서버 접속·명령은 정준교가 함(키 파일 `.pem` 은 정준교 PC 에만). 다른 팀원은 바뀐 내용을 단톡방에 올리고 정준교에게 반영을 부탁
 
 ### WORKLOG 항목 양식
 ```markdown
@@ -77,3 +79,5 @@ npm run dev                         # http://localhost:3000
 ```
 - DB: MariaDB `viewfit` (utf8mb4). 접속 정보는 각자 `backend/.env` (포트는 PC마다 다를 수 있음, 예: 3308)
 - 문서: PRD `docs/prd/`, ERD `docs/erd/ViewFit_ERD_physical.md`, 백엔드 안내 `backend/README.md`
+- **서버(AWS EC2)**: 교수님 요구 — localhost 가 아니라 서버 안에 DB·백엔드·프론트를 두고, 단계(Step)마다 실행·확인·테스트·커밋 → 서버 주소로 팀원 테스트 → 통합 테스트.
+  설치·업데이트·문제 해결은 `deploy/README.md`. 서버 주소(IP)는 단톡방에서 공유하고 저장소에는 적지 않기(공개 저장소). 발표·문서에서는 "배포"가 아니라 **"서버 구축"**

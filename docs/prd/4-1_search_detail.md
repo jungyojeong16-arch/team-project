@@ -2,7 +2,7 @@
 
 | 항목 | 내용 |
 |---|---|
-| 상태 | 🟡 백엔드 API 3개 ✅ (11/17 — 검색·상세(`my` 포함)·바로 보기 기록) · **작품 상세 공통 오버레이 ✅** (11/17, Figma 375:1666) · **상단 검색창 동작(FR1·FR6) ✅** (11/23 — 300ms 디바운스·최대 20개·없음 문구·홈 돋보기·상세 팝업 연결) · **완료 기준 검색·상세·바로 보기 확인 ✅** (11/29 정재준 PC 실제 작품) · 남은 것: 팝업 안 좋아요·별점(FR3 — 5-1 ✅ 이라 별점은 `RatingDialog` 연결 가능, 좋아요는 5-2 후) ⬜, 로그아웃 상태 확인 ⬜ |
+| 상태 | 🟡 **12/1 검색 결과 화면 추가**(엔터 → `/search`, 정준교 요청 · 아래 12/1 추가) · 백엔드 API 3개 ✅ (11/17 — 검색·상세(`my` 포함)·바로 보기 기록) · **작품 상세 공통 오버레이 ✅** (11/17, Figma 375:1666) · **상단 검색창 동작(FR1·FR6) ✅** (11/23 — 300ms 디바운스·최대 20개·없음 문구·홈 돋보기·상세 팝업 연결) · **완료 기준 검색·상세·바로 보기 확인 ✅** (11/29 정재준 PC 실제 작품) · 남은 것: 팝업 안 좋아요·별점(FR3 — 5-1 ✅ 이라 별점은 `RatingDialog` 연결 가능, 좋아요는 5-2 후) ⬜, 로그아웃 상태 확인 ⬜ |
 | Figma | 상단 검색창 "어떤 이야기를 찾으세요?"(모든 화면), [상세 정보]·[바로 보기] 버튼([Home Feed](https://www.figma.com/design/MCj90ViECjscPBHzbGNyqq?node-id=9-5)), **[작품 상세 · 공통 오버레이](https://www.figma.com/design/MCj90ViECjscPBHzbGNyqq?node-id=375-1666)** · [홈피드 · 작품 상세 팝업 열림](https://www.figma.com/design/MCj90ViECjscPBHzbGNyqq?node-id=375-1802) (11/17 추가) |
 | 코드(예정) | `backend/core/views.py`(content_search, content_detail, content_watch), `app/_components/content-modal.tsx` |
 | 테이블 | `content`, `content_genre`, `content_platform`, `rating`, `content_like`, `watch_history`(source=direct) |
@@ -70,8 +70,21 @@ OTT 가 여러 개면 OTT 뱃지 중 하나를 고르게 한 뒤 새 탭으로 �
 | 항목 | 내용 |
 |---|---|
 | 요청 | "넷플릭스처럼 처음에 대표 포스터를 보여 주다가 화면에 계속 머물면 공식 예고편, 상세 정보를 누르면 바로 예고편" |
-| 홈 오늘의 추천 | 배경 = 작품 대표 이미지(`backdrop_url`) → **4초 머물면** 예고편(소리 끔, 오른쪽 아래 소리 버튼) → 끝나면 대표 이미지. 스크롤·다른 탭·상세 팝업을 열면 멈춤, 움직임 줄이기 설정이면 이미지만 |
+| 홈 오늘의 추천 | 배경 = 작품 대표 이미지(`backdrop_url`) → **2초 머물면** 예고편(12/1 4초 → 2초, 미리 숨긴 채 불러옴)(소리 끔, 오른쪽 아래 소리 버튼) → 끝나면 대표 이미지. 스크롤·다른 탭·상세 팝업을 열면 멈춤, 움직임 줄이기 설정이면 이미지만 |
 | 작품 상세 팝업 | 맨 위 16:9 — 대표 이미지 → 예고편 바로 재생(소리 켬 시도, 막히면 2.5초 뒤 ▶ 버튼). 예고편 없으면 이미지만 |
+| 보여 주는 방식 (12/1 최종) | 재생 막대·조작 없음, **영상은 자르지 않고 YouTube 표시도 그대로**(가리던 방식은 취소). 자막: **외국 작품은 한국어 자막**(YouTube 에 있을 때), 한국 작품·한국어 예고편은 자막 없음 — 작품 원래 언어는 TMDB `original_language` |
 | 데이터 | `GET /api/v1/contents/{id}/trailer/` → TMDB videos 에서 YouTube 예고편 > 티저 · 한국어 > 영어 · 공식 · 최근. **DB 저장 없음**(하루 기억), 실패·없음 → `youtube_key: null` |
 | 코드 | `backend/core/tmdb.py`(`pick_trailer`·`trailer`), `views.content_trailer`, `app/_components/trailer-player.tsx`, `app/_lib/trailer.ts`, `home/today-pick.tsx`, `content-detail-modal.tsx` |
 | 확인 | 테스트 3개(104개 통과), 브라우저 — 1초 이미지 · 6초 예고편(소리 끔)·소리 버튼 · 팝업 열면 홈 예고편 멈춤·팝업 예고편(소리 켬) · 닫으면 다시. YouTube 실제 재생은 서버에서 확인 ⬜ |
+
+## 12/1 추가 — 검색 결과 화면 (PRD·Figma 밖, 정준교 요청)
+| 항목 | 내용 |
+|---|---|
+| 요청 | "해리 포터만 치고 엔터를 눌렀을 때 해당 검색어를 포함한 작품이 한 눈에 다 볼 수 있도록" |
+| 동작 | 상단 검색창 엔터 → `/search?q=검색어`. 제목에 검색어가 들어간 작품을 포스터 격자로 **최대 100개**(평가 많은 순으로 고르고, **나온 해 순으로 보여 줌** — 해리 포터 1편부터 차례로, 12/1), 전체·영화·시리즈 칩(개수), 카드 → 상세 팝업, 하트(5-2). 결과 없음 = FR6 "찾는 작품이 아직 없어요", 2글자 미만 = 안내. 입력 중 결과 창(20개)은 그대로 |
+| 데이터 | `GET /api/v1/contents/search/?q=&limit=100` (`limit` 1~100, 기본 20 — 12/1 추가) |
+| 코드 | `app/search/page.tsx`, `app/_components/site-header.tsx`, `app/_lib/viewfit.ts`(`searchContents`), `backend/core/views.py`(`content_search`), 테스트 `test_search_limit_for_results_page` |
+| 확인 | 테스트 113개 통과, 브라우저 확인(아래 그림), 서버 확인 ⬜ |
+
+![검색 결과 화면](../prompts/images/4-1_search_page.png)
+

@@ -44,3 +44,26 @@
 | 결과 | 커밋: 이 기록과 같은 커밋 · `backend/core/tmdb.py`, `management/commands/import_tmdb.py`, `tests.py`(`test_relink_rebuilds_ott_links_without_tmdb`), `backend/README.md`, `docs/prd/2-1_tmdb_import.md` |
 | 확인 | - [x] 테스트 101개 통과 (SQLite) · 타입 검사 통과 <br> - [x] 홍준화 PC `import_tmdb --relink` → 272개 중 57개(디즈니+ 전부) 바뀜, 다시 실행하면 0개 <br> - [ ] 서버에서 `--relink` (정준교) <br> - [ ] 정재준 PC `--relink` |
 | 수정 요청 | 없음 |
+
+### 기록 5 — 한국 작품·명작 따로 수집 (+ 가상 평점 수 맞추기)
+| 칸 | 내용 |
+|---|---|
+| 날짜 | 12/1 |
+| 보낸 프롬프트 | "한국 작품들과 한 때 유명했던 작품들, 그리고 요즘 유명하는 작품들 중에 우리 브라우저에는 없는 게 많은데 그것은 TMDB에서 상위 200개의 데이터만 가져와서 그런거야?" → AI 가 원인(전 세계 인기도 순 200개만)과 방법 3가지(한국 작품 따로 · 명작 따로 · 가상 평점을 작품 수에 맞춰) 설명 → "응 1~3번 진행해줘" |
+| 기준 PRD | 2-1 FR1(수집 수·방법), FR8(가상 평점) — 요청: 정준교 |
+| AI가 한 일 | `tmdb.DISCOVER_SOURCES` 4가지(요즘 인기 / 한국어·인기순 / 한국어·평가 많은 순 / 평가 많은 순), `import_tmdb` 기본 각각 150 + 100 + 50 (`--korean`·`--classic`), 겹치는 작품은 한 번만 세고 모자라면 다음 작품. `seed_demo` 회원당 평점 수를 작품 수 비율로(`ratings_range`) |
+| 결과 | 커밋: `8d8d9d0` · `backend/core/tmdb.py`, `management/commands/import_tmdb.py`, `seed_demo.py`, `tests.py`, `backend/README.md`, `deploy/setup_server.sh`, `docs/prd/2-1_tmdb_import.md` |
+| 확인 | - [x] 테스트 111개 통과 (MariaDB, 새 2개) <br> - [ ] 서버에서 다시 수집 → 한국 작품(예: 기생충·오징어 게임)·명작 검색되는지 (정준교) <br> - [ ] 세대별 랭킹·홈 교차 평점이 비지 않는지 |
+| 수정 요청 | 없음 |
+
+### 기록 6 — 가상 평점을 실제 TMDB 평점 바탕으로
+| 칸 | 내용 |
+|---|---|
+| 날짜 | 12/1 |
+| 보낸 프롬프트 | "평점을 실제로 해당 작품의 평점을 기반으로 가상 평점을 넣어줘. 실제로는 인기 있는 작품이 우리 브라우저에서는 가상 평점으로 인해 인기 없는 작품으로 분류되는 경우가 많아서 top 랭킹에 없는 경우가 많더라구." |
+| 기준 PRD | 2-1 FR8 (가상 평점) — 요청: 정준교 |
+| AI가 한 일 | `seed_demo`: 점수 중심 = TMDB 평점(평가 수로 보정) ÷ 2, 연령대 취향 ±0.2~0.6, 유명한 작품일수록 자주 평가. 테스트 2개 |
+| 결과 | 커밋: `d0951a7` · `backend/core/management/commands/seed_demo.py`, `tests.py`, `docs/prd/2-1_tmdb_import.md` |
+| 확인 | - [x] 테스트 116개 통과 <br> - [ ] 서버 `seed_demo`·`build_rankings` 뒤 통합·세대별 랭킹 TOP 에 실제 인기작 (정준교) <br> - [ ] `recommend_accuracy` 다시 실행·문서 숫자 고치기 |
+| 수정 요청 | 없음 |
+

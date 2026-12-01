@@ -1,6 +1,8 @@
 "use client";
 
-import type { ContentBrief } from "../_lib/viewfit";
+import { SCROLLBAR_HIDE, type ContentBrief } from "../_lib/viewfit";
+
+// 결과 창: 스크롤은 되지만 막대는 안 보이게 (12/1 정준교 — 상세 팝업과 같이)
 
 export function SearchResults({
   open,
@@ -26,7 +28,7 @@ export function SearchResults({
       ) : results.length === 0 ? (
         <p className="px-3.5 py-3 text-xs text-white/70">찾는 작품이 아직 없어요</p>
       ) : (
-        <div className="max-h-[360px] overflow-y-auto py-1">
+        <div className={`max-h-[360px] overflow-y-auto py-1 ${SCROLLBAR_HIDE}`}>
           {results.slice(0, 20).map((item) => (
             <button
               key={item.id}

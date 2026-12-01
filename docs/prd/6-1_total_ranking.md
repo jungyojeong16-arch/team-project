@@ -2,7 +2,7 @@
 
 | 항목 | 내용 |
 |---|---|
-| 상태 | ✅ Step 1~4 완료 (11/21) — 집계 명령 `build_rankings`, `GET /api/v1/rankings/`, 화면 `/ranking`(Figma 144:6421), 홈 TOP 10 연결 · 정준교 PC(실제 TMDB 작품)에서 확인 ✅ 11/21 · 화면 검수(정재준) ⬜ |
+| 상태 | ✅ **12/1 TMDB 인기 목록 밖 작품(한국 작품·명작)도 작품 정보에서 인기도를 받음**(전엔 인기도 0) · Step 1~4 완료 (11/21) — 집계 명령 `build_rankings`, `GET /api/v1/rankings/`, 화면 `/ranking`(Figma 144:6421), 홈 TOP 10 연결 · 정준교 PC(실제 TMDB 작품)에서 확인 ✅ 11/21 · 화면 검수(정재준) ⬜ |
 | Figma | [통합 랭킹](https://www.figma.com/design/MCj90ViECjscPBHzbGNyqq?node-id=144-6421) |
 | 코드 | `backend/core/ranking.py`(지수 계산·저장·변동), `management/commands/build_rankings.py`, `views.py`(rankings), `app/_lib/ranking.ts`, `app/ranking/page.tsx`, `backend/core/home.py`(홈 TOP 10) |
 | 테이블 | `ranking`(content, period, ranked_on, rank (+score, D7)), `content`, `rating` |
@@ -34,6 +34,8 @@
 ViewFit 보정 평점 = (평가 수 × 평균 + 5 × 전체 평균) / (평가 수 + 5)   ← 평가가 1~2개뿐인 작품이 1위가 되는 것 방지
 ```
 - 지금은 회원 평점이 적어서 TMDB 인기도 비중을 크게 둔다. 사용자가 늘면 비중을 조정한다.
+- **(12/1 변경 — 정준교, A+C)** 70% 부분 = **인기 점수** = 0.6 × TMDB 요즘 인기도 순위 백분위 + 0.4 × TMDB 평가 수 순위 백분위(오래 많이 본 정도) + **한국어 원작 +0.15** (최대 1).
+  요즘 인기도는 전 세계 TMDB 이용자 기준이라 루키·닥터 후·멘탈리스트(미국 드라마)가 1~3위였음 → 한국 사용자에게 낯설어서 바꿈. 원래 언어는 인기도와 같은 TMDB 응답에서 받음(DB 저장 없음), `--offline` 이면 가산점 없음
 - (11/21 구현) TMDB 인기도는 집계할 때 TMDB 한국 OTT 인기 목록에서 받아 온다. 받지 못하면(키 없음·인터넷 끊김·`--offline`) 저장된 `content.tmdb_vote_count` 로 대신한다.
 - (11/21 구현) **주간은 최근 7일, 월간은 최근 30일** 동안의 평점으로 평균·전체 평균을 낸다 (주간/월간이 달라지는 이유).
 - (11/21 구현) 첫 집계(비교할 전 집계가 없음)는 모두 '—'. 그 뒤로는 바로 전 집계와 비교.
