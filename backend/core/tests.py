@@ -1831,3 +1831,88 @@ class TrailerTests(APITestCase):
             self.assertIsNone(self.client.get(f"/api/v1/contents/{self.no_tmdb.id}/trailer/").data["youtube_key"])
             self.assertEqual(self.client.get("/api/v1/contents/99999/trailer/").status_code, 404)
         get.assert_not_called()
+
+
+# =============================================================================
+# 5-2 좋아요 — 누르기·해제, 좋아요 표시한 작품, 목록 편집
+# =============================================================================
+
+
+class LikeTests(APITestCase):
+    @classmethod
+    def setUpTestData(cls):
+        from .models import ContentPlatform, Platform
+
+        cls.member = Member.objects.create_user("me@x.kr", "나", "viewfit123!", age_group="20s")
+        cls.other = Member.objects.create_user("you@x.kr", "너", "viewfit123!")
+        netflix, tving = Platform.objects.get(code="NETFLIX"), Platform.objects.get(code="TVING")
+        cls.c = []
+        for i in range(7):  # 작품0~6: 짝수 영화·홀수 시리즈 / 0~3 넷플릭스, 4~6 티빙
+            c = Content.objects.create(title=f"작품{i}", content_type="series" if i % 2 else "movie", tmdb_id=700 + i)
+            ContentPlatform.objects.create(content=c, platform=netflix if i < 4 else tving, deeplink_url="https://x")
+            cls.c.append(c)
+
+    def setUp(self):
+        self.client.force_authenticate(self.member)
+
+    def url(self, content):
+        return f"/api/v1/contents/{content.id}/like/"
+
+    def test_like_twice_is_one_row_and_unlike(self):
+        from .models import ContentLike
+
+        self.assertEqual(self.client.put(self.url(self.c[0])).status_code, 201)
+        res = self.client.put(self.url(self.c[0]))  # 다시 눌러도
+        self.assertEqual(res.status_code, 200)
+        self.assertTrue(res.data["liked"])
+        self.assertEqual(ContentLike.objects.filter(member=self.member, content=self.c[0]).count(), 1)  # 1행
+        self.assertTrue(self.client.get(f"/api/v1/contents/{self.c[0].id}/").data["my"]["liked"])
+
+        self.assertEqual(self.client.delete(self.url(self.c[0])).status_code, 204)
+        self.assertEqual(self.client.delete(self.url(self.c[0])).status_code, 204)  # 이미 해제돼도 204
+        self.assertFalse(ContentLike.objects.filter(member=self.member).exists())
+        self.assertEqual(self.client.put("/api/v1/contents/99999/like/").status_code, 404)
+
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.put(self.url(self.c[0])).status_code, 401)
+        self.assertEqual(self.client.get("/api/v1/me/likes/").status_code, 401)
+
+    def test_my_likes_filters_pages_and_ids(self):
+        from .models import ContentLike
+
+        for c in self.c:  # 0 → 6 순서로 좋아요 → 최근 좋아요순은 6, 5, 4, …
+            self.client.put(self.url(c))
+        ContentLike.objects.create(member=self.other, content=self.c[0])  # 다른 회원 것은 안 보임
+
+        res = self.client.get("/api/v1/me/likes/")
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual((res.data["count"], res.data["page_size"], res.data["total_pages"]), (7, 4, 2))  # 5개 이상이면 2페이지
+        self.assertEqual([r["movie"]["title"] for r in res.data["results"]], ["작품6", "작품5", "작품4", "작품3"])
+        self.assertEqual(res.data["summary"]["like_count"], 7)
+
+        res = self.client.get("/api/v1/me/likes/", {"platform": "NETFLIX"})  # 넷플릭스 작품만
+        self.assertEqual([r["movie"]["title"] for r in res.data["results"]], ["작품3", "작품2", "작품1", "작품0"])
+        res = self.client.get("/api/v1/me/likes/", {"platform": "TVING", "type": "series"})
+        self.assertEqual([r["movie"]["title"] for r in res.data["results"]], ["작품5"])
+        res = self.client.get("/api/v1/me/likes/", {"page": 2})
+        self.assertEqual([r["movie"]["title"] for r in res.data["results"]], ["작품2", "작품1", "작품0"])
+        self.assertEqual(self.client.get("/api/v1/me/likes/", {"page": 9}).data["page"], 2)  # 없는 페이지 → 마지막
+        for bad in ({"type": "anime"}, {"platform": "HBO"}, {"page": "0"}):
+            self.assertEqual(self.client.get("/api/v1/me/likes/", bad).status_code, 400, bad)
+
+        ids = self.client.get("/api/v1/me/likes/ids/").data["content_ids"]
+        self.assertCountEqual(ids, [c.id for c in self.c])
+
+    def test_bulk_delete(self):
+        from .models import ContentLike
+
+        for c in self.c[:4]:
+            self.client.put(self.url(c))
+        ContentLike.objects.create(member=self.other, content=self.c[0])
+        res = self.client.post("/api/v1/me/likes/bulk-delete/", {"content_ids": [self.c[0].id, self.c[1].id, 99999]}, format="json")
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(res.data["deleted"], 2)  # 개수가 2 줄어든다
+        self.assertEqual(self.client.get("/api/v1/me/likes/").data["count"], 2)
+        self.assertTrue(ContentLike.objects.filter(member=self.other, content=self.c[0]).exists())  # 다른 회원 것은 그대로
+        for bad in ({}, {"content_ids": []}, {"content_ids": "1,2"}, {"content_ids": [True]}, {"content_ids": list(range(101))}):
+            self.assertEqual(self.client.post("/api/v1/me/likes/bulk-delete/", bad, format="json").status_code, 400, bad)

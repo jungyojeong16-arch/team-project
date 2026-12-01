@@ -21,6 +21,13 @@ API 목록 (주소 앞에 /api/v1 이 붙음)
   GET    /contents/<id>/rating-result/   내 평점 + 통합 랭킹(주간) 현재/이전 순위 + 주변 순위
   GET    /me/ratings/?type=&score=&sort=&page=   나의 평점 (3개씩) + 요약(좋아요·평점 수·평균)
 
+  [5-2 좋아요]                                               * 로그인 필요
+  PUT    /contents/<id>/like/            좋아요 (만들면 201, 이미 있으면 200)
+  DELETE /contents/<id>/like/            해제 (없어도 204)
+  GET    /me/likes/?type=&platform=&page=  좋아요 표시한 작품 (4개씩, 최근 좋아요순) + 요약
+  GET    /me/likes/ids/                  내가 좋아요한 작품 번호 전체 (카드 하트 채우기용)
+  POST   /me/likes/bulk-delete/          {content_ids: [..]} 한 번에 해제 (목록 편집)
+
   [6-1 통합 랭킹]
   GET  /rankings/?period=weekly|monthly&type=&platform=&genre=&offset=&limit=
                                가장 최근 집계일의 TOP 100 (필터 걸면 1위부터 다시 번호)
@@ -58,6 +65,7 @@ from rest_framework.response import Response
 
 from . import models as m
 from . import feedback, profile, ranking, recommend, tmdb
+from . import likes as like_logic
 from . import rating as rating_logic
 from .common import contents_for_cards, filter_contents, page_bounds, paginate, save_rating
 from .curation import ALL_SITUATIONS, situation_label
@@ -393,6 +401,70 @@ def profile_summary(request):
     cards = rating_logic.cards_by_id([r.content_id for r in rows])
     data["recent_ratings"] = [_my_rating_payload(r, cards[r.content_id]) for r in rows]
     return Response(data)
+
+
+# -----------------------------------------------------------------------------
+# 5-2 좋아요 (정준교) — 목록은 core/likes.py
+# -----------------------------------------------------------------------------
+
+
+def _like_payload(like, card=None):
+    data = {"content_id": like.content_id, "liked": True, "liked_at": _local_iso(like.liked_at)}
+    if card is not None:
+        data["movie"] = ContentCardSerializer(card).data
+    return data
+
+
+@api_view(["PUT", "DELETE"])
+@permission_classes([IsAuthenticated])
+def content_like(request, content_id):
+    """PUT → 좋아요 (두 번 눌러도 1행, 만들면 201). DELETE → 해제 (없어도 204 — 화면은 이미 해제된 모양)"""
+    content = m.Content.objects.filter(pk=content_id).only("id").first()
+    if content is None:
+        raise NotFound("작품을 찾을 수 없어요.")
+    if request.method == "DELETE":
+        m.ContentLike.objects.filter(member=request.user, content=content).delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+    like, created = m.ContentLike.objects.get_or_create(member=request.user, content=content)
+    return Response(_like_payload(like), status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def my_likes(request):
+    """좋아요 표시한 작품 (FR2) — ?type=all|movie|series &platform=all|NETFLIX… &page=1 (4개씩, 최근 좋아요순)"""
+    count, rows, page, total_pages = like_logic.my_likes(request.user, request.query_params)
+    cards = rating_logic.cards_by_id([r.content_id for r in rows])
+    return Response(
+        {
+            "summary": rating_logic.summary(request.user),
+            "count": count,
+            "page": page,
+            "page_size": like_logic.PAGE_SIZE,
+            "total_pages": total_pages,
+            "results": [_like_payload(r, cards[r.content_id]) for r in rows],
+        }
+    )
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def my_like_ids(request):
+    """내가 좋아요한 작품 번호 전체 — 홈·랭킹 카드의 하트를 처음부터 채워 두려고"""
+    return Response({"content_ids": like_logic.liked_ids(request.user)})
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def my_likes_bulk_delete(request):
+    """목록 편집 (FR4) — {content_ids: [1, 2]} 한 번에 해제 → {deleted: 지운 개수}"""
+    ids = (request.data or {}).get("content_ids")
+    if not isinstance(ids, list) or not ids or not all(isinstance(i, int) and not isinstance(i, bool) for i in ids):
+        return Response({"content_ids": ["해제할 작품 번호 목록을 보내 주세요."]}, status=status.HTTP_400_BAD_REQUEST)
+    if len(ids) > like_logic.BULK_MAX:
+        return Response({"content_ids": [f"한 번에 {like_logic.BULK_MAX}개까지 해제할 수 있어요."]}, status=status.HTTP_400_BAD_REQUEST)
+    deleted, _ = m.ContentLike.objects.filter(member=request.user, content_id__in=ids).delete()
+    return Response({"deleted": deleted})
 
 
 # -----------------------------------------------------------------------------
