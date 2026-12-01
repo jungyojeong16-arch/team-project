@@ -20,6 +20,7 @@ import { MuteToggle, TrailerPlayer } from "./trailer-player";
  *
  * 어느 화면에서든:  openContentDetail(movie, "오늘의 통합 OTT랭킹 TOP 10 · 1위")
  * 팝업은 SiteShell 안의 <ContentDetailHost /> 가 띄웁니다 (로그인 창과 같은 방식).
+ * OTT 버튼 아래 주소 줄(Figma 375:1700 의 URL 칸)은 12/1 정준교 요청으로 없앰
  * 제목 아래: [♡ 좋아요](5-2) [★ 별점 남기기 / 내 평점 수정](5-1) — 4-1 FR3 (12/1 정준교, 5번과 같이)
  * 맨 위: 작품 대표 이미지 → 공식 예고편이 바로 재생 (12/1 정준교 요청, 예고편이 없으면 이미지만. Figma 에는 없는 영역)
  *   예고편만 보여 줌 — 재생 막대·건너뛰기 없음, 오른쪽 아래 소리 버튼만. 팝업 오른쪽 스크롤 막대는 숨김(스크롤은 됨)
@@ -74,22 +75,9 @@ const BUTTON_STYLE: Record<PlatformCode, { name: string; className: string }> = 
   WATCHA: { name: "WATCHA", className: "bg-[#e0044d] hover:bg-[#ff0558]" },
 };
 
-/** 화면에 보여 줄 주소: https://www. 빼고, %EC… 같은 글자는 한글로 */
-const shortUrl = (url: string) => {
-  let text = url.replace(/^https?:\/\/(www\.)?/, "");
-  try {
-    text = decodeURIComponent(text);
-  } catch {
-    /* 잘못된 인코딩이면 그대로 */
-  }
-  return text;
-};
-
 function ContentDetailModal({ movie, context, onClose }: { movie: Movie; context?: string; onClose: () => void }) {
   const titleId = useId();
   const platforms = movie.platforms.slice(0, MAX_PLATFORMS);
-  const [focused, setFocused] = useState<Platform | undefined>(platforms[0]);
-  const [copied, setCopied] = useState(false);
   const [trailerKeys, setTrailerKeys] = useState<string[]>([]);
   const [trailerIndex, setTrailerIndex] = useState(0); // 퍼가기 금지 등으로 안 나오면 다음 후보
   const [trailerDone, setTrailerDone] = useState(false);
@@ -135,17 +123,6 @@ function ContentDetailModal({ movie, context, onClose }: { movie: Movie; context
   // 세대 비교는 홈·세대별 랭킹과 같이 20·30·40대 (평가 3개 이상인 연령대만)
   const byAge = AGE_GROUPS.map((age) => movie.rating.by_age_group.find((r) => r.age_group === age)).filter((r) => r && r.count >= MIN_AGE_COUNT) as Movie["rating"]["by_age_group"];
   const hasRating = movie.rating.total_count > 0;
-
-  const copy = async () => {
-    if (!focused) return;
-    try {
-      await navigator.clipboard.writeText(focused.watch_url);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      watchOn(movie, focused); // 복사가 막힌 환경이면 그냥 열기
-    }
-  };
 
   return (
     <Modal
@@ -265,8 +242,6 @@ function ContentDetailModal({ movie, context, onClose }: { movie: Movie; context
                     key={p.code}
                     type="button"
                     onClick={() => watchOn(movie, p)}
-                    onMouseEnter={() => setFocused(p)}
-                    onFocus={() => setFocused(p)}
                     className={`flex h-[54px] w-full min-w-0 shrink-0 items-center justify-center sm:w-auto sm:flex-1 rounded-md px-2 text-xs font-bold leading-[23px] text-white transition ${style.className}`}
                   >
                     {`${style.name}에서 ${i === 0 ? "바로 " : ""}보기  ↗`}
@@ -276,16 +251,6 @@ function ContentDetailModal({ movie, context, onClose }: { movie: Movie; context
             </div>
           )}
 
-          {focused && (
-            <button
-              type="button"
-              onClick={copy}
-              title="눌러서 주소 복사"
-              className="w-full truncate rounded-md bg-white/[0.04] py-2 pl-3 pr-3 text-left text-[11px] leading-[18px] text-[#c5cbda] transition hover:bg-white/[0.08]"
-            >
-              {copied ? "주소를 복사했어요" : shortUrl(focused.watch_url)}
-            </button>
-          )}
           <p className="text-[11px] leading-[18px] text-[#aeb8c8]">각 OTT의 작품 검색 결과로 연결됩니다.</p>
         </div>
 
