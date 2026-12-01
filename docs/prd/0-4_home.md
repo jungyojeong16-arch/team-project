@@ -80,3 +80,13 @@ app/_lib/viewfit.ts 의 fetchHomeFeed 에서 404 일 때 가짜 데이터로 대
 app/page.tsx 를 Figma 노드 9:5 와 같은 순서·모양으로 맞추고 (오늘의 추천 → 통합 랭킹 TOP 10 →
 세대별 교차 평점 → 또래가 극찬한 작품), 하단에 TMDB 출처를 넣어 줘.
 ```
+
+## 12/1 추가 — 공식 예고편 (PRD 밖 기능, 정준교 요청)
+| 항목 | 내용 |
+|---|---|
+| 요청 | "넷플릭스처럼 처음에 대표 포스터를 보여 주다가 화면에 계속 머물면 공식 예고편, 상세 정보를 누르면 바로 예고편" |
+| 홈 오늘의 추천 | 배경 = 작품 대표 이미지(`backdrop_url`) → **4초 머물면** 예고편(소리 끔, 오른쪽 아래 소리 버튼) → 끝나면 대표 이미지. 스크롤·다른 탭·상세 팝업을 열면 멈춤, 움직임 줄이기 설정이면 이미지만 |
+| 작품 상세 팝업 | 맨 위 16:9 — 대표 이미지 → 예고편 바로 재생(소리 켬 시도, 막히면 2.5초 뒤 ▶ 버튼). 예고편 없으면 이미지만 |
+| 데이터 | `GET /api/v1/contents/{id}/trailer/` → TMDB videos 에서 YouTube 예고편 > 티저 · 한국어 > 영어 · 공식 · 최근. **DB 저장 없음**(하루 기억), 실패·없음 → `youtube_key: null` |
+| 코드 | `backend/core/tmdb.py`(`pick_trailer`·`trailer`), `views.content_trailer`, `app/_components/trailer-player.tsx`, `app/_lib/trailer.ts`, `home/today-pick.tsx`, `content-detail-modal.tsx` |
+| 확인 | 테스트 3개(104개 통과), 브라우저 — 1초 이미지 · 6초 예고편(소리 끔)·소리 버튼 · 팝업 열면 홈 예고편 멈춤·팝업 예고편(소리 켬) · 닫으면 다시. YouTube 실제 재생은 서버에서 확인 ⬜ |
