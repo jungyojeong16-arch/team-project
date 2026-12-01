@@ -2,15 +2,20 @@
 
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Film } from "lucide-react";
+import { openContentDetail } from "../_components/content-detail-modal";
 import { openLoginModal } from "../_components/login-modal";
+import { PlatformBadge } from "../_components/platform-badge";
 import { ProfileHeader } from "../_components/profile-header";
 import { PageContainer, SiteShell } from "../_components/site-shell";
-import { ErrorState } from "../_components/status-view";
+import { StarRating } from "../_components/star-rating";
+import { EmptyState, ErrorState } from "../_components/status-view";
 import { PROFILE_LINKS } from "../_lib/catalog";
-import { fetchMyLikes, type MyLikeList } from "../_lib/likes";
+import { fetchMyLikes, type MyLike, type MyLikeList } from "../_lib/likes";
 import { fetchProfileSummary, type ProfileSummary } from "../_lib/profile";
+import { formatRatedDay } from "../_lib/rating";
 import { useAccount } from "../_lib/use-account";
+import type { Movie } from "../_lib/viewfit";
 
 /* ============================================================================
  * 8-1 내 프로필 — Figma "프로필 정보" 130:846 (docs/prd/8-1_profile_taste.md Step 2)
@@ -44,6 +49,95 @@ function Section({ title, description, link, children }: { title: string; descri
       </div>
       {children}
     </section>
+  );
+}
+
+const DETAIL_FROM = "내 프로필";
+const BROWSE = { label: "작품 둘러보기", href: "/ranking" };
+
+/** 포스터가 없을 때 (5-2 와 같은 Figma Ranking Card 색) */
+const POSTER_FALLBACK = "linear-gradient(124deg, #fda4af 0%, #7c3aed 50%, #1e1b4b 100%)";
+
+/** "2025 · 드라마 · 로맨스" */
+const metaLine = (movie: Movie) => [movie.release_year || null, ...movie.genres.slice(0, 2).map((g) => g.name)].filter(Boolean).join(" · ");
+
+/** 최근 좋아요 포스터 카드 — Figma 130:846 (OTT 뱃지 · 제목 · ★평균 · 연도 · 저장됨) */
+function LikedPoster({ item }: { item: MyLike }) {
+  const { movie } = item;
+  const primary = movie.platforms[0]?.code;
+  return (
+    <button
+      type="button"
+      onClick={() => openContentDetail(movie, DETAIL_FROM)}
+      aria-label={`${movie.title} 상세 보기`}
+      className="group flex w-full min-w-0 flex-col gap-3 text-left outline-none"
+    >
+      <div className="relative aspect-[2/3] w-full overflow-hidden rounded-[10px] border border-white/10 shadow-[0_11px_28px_rgba(0,0,0,0.5)] transition group-hover:border-white/30 group-focus-visible:ring-2 group-focus-visible:ring-[#b99aff]">
+        {movie.poster_url ? (
+          <img src={movie.poster_url} alt="" className="absolute inset-0 h-full w-full object-cover transition duration-500 group-hover:scale-105" />
+        ) : (
+          <div className="absolute inset-0 flex items-start justify-center px-3 pt-[15%]" style={{ backgroundImage: POSTER_FALLBACK }}>
+            <span className="text-center text-lg font-black text-white/90 [text-shadow:0_1px_8px_rgba(0,0,0,0.8)]">{movie.title}</span>
+          </div>
+        )}
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-transparent via-black/10 via-45% to-black/80" />
+        {primary && (
+          <div className="absolute left-2 top-2">
+            <PlatformBadge code={primary} />
+          </div>
+        )}
+      </div>
+      <div className="flex w-full min-w-0 flex-col gap-1">
+        <p className="truncate text-[15px] font-bold text-white">{movie.title}</p>
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <span className="truncate text-white/55">
+            ★ {movie.rating.total_count ? movie.rating.overall.toFixed(1) : "–"}
+            {movie.release_year ? ` · ${movie.release_year}` : ""}
+          </span>
+          <span className="shrink-0 font-bold text-[#b99aff]">저장됨</span>
+        </div>
+      </div>
+    </button>
+  );
+}
+
+/** 최근 남긴 평점 한 줄 카드 — Figma 130:846 (포스터 · 제목 · 연도·장르 · 한마디 · N월 N일 평가함 · 별점) */
+function RecentRatingRow({ item }: { item: ProfileSummary["recent_ratings"][number] }) {
+  const { movie } = item;
+  return (
+    <button
+      type="button"
+      onClick={() => openContentDetail(movie, DETAIL_FROM)}
+      aria-label={`${movie.title} 상세 보기`}
+      className="flex w-full min-w-0 items-start gap-4 rounded-lg border border-white/[0.08] bg-[#141416] p-4 text-left transition hover:border-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#b99aff] sm:items-center sm:gap-5 sm:px-5"
+    >
+      {movie.poster_url ? (
+        <img src={movie.poster_url} alt="" className="h-[68px] w-[52px] shrink-0 rounded object-cover" />
+      ) : (
+        <span className="flex h-[68px] w-[52px] shrink-0 items-center justify-center rounded bg-gradient-to-br from-[#b4464f] to-[#2a1416]">
+          <Film className="size-5 text-white/50" strokeWidth={1.5} aria-hidden />
+        </span>
+      )}
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5">
+          <span className="truncate text-[15px] font-bold text-white">{movie.title}</span>
+          <span className="text-[11px] text-[#777580]">{metaLine(movie)}</span>
+        </div>
+        <p className={`line-clamp-2 break-words text-sm leading-[1.5] ${item.comment ? "text-[#b3b1bc]" : "text-[#777580]"}`}>
+          {item.comment || "남긴 감상이 없어요."}
+        </p>
+        <p className="text-[11px] text-[#777580]">{formatRatedDay(item.updated_at)} 평가함</p>
+        {/* 좁은 화면: 별점을 아래 줄에 */}
+        <div className="flex items-center gap-2 sm:hidden">
+          <StarRating value={item.score} size={14} />
+          <span className="text-sm font-bold tabular-nums text-white">{item.score.toFixed(1)}</span>
+        </div>
+      </div>
+      <div className="hidden shrink-0 items-center gap-2 self-start pt-0.5 sm:flex">
+        <StarRating value={item.score} size={15} />
+        <span className="text-[15px] font-bold tabular-nums text-white">{item.score.toFixed(1)}</span>
+      </div>
+    </button>
   );
 }
 
@@ -132,12 +226,32 @@ export default function ProfilePage() {
           <div className="grid gap-12 pt-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,440px)] lg:gap-12">
             <div className="flex min-w-0 flex-col gap-12">
               <Section title="최근 좋아요 표시한 작품" description="보고 싶은 순간을 위해 모아둔 나만의 리스트" link={{ label: "좋아요 전체보기", href: PROFILE_LINKS.likes }}>
-                {/* TODO(8-1 Step 2 2단계): data.likes.results 4개 포스터 카드 */}
-                <Placeholder loading={loading} height="h-[360px]" />
+                {!data ? (
+                  <Placeholder loading={loading} height="h-[360px]" />
+                ) : data.likes.results.length === 0 ? (
+                  <EmptyState title="아직 좋아요 표시한 작품이 없어요" description="마음에 드는 작품의 하트를 눌러 모아 보세요." action={BROWSE} />
+                ) : (
+                  // /me/likes/ 첫 페이지 = 최근 좋아요순 4개 (좁은 화면은 2칸씩)
+                  <div className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-4 sm:gap-x-6">
+                    {data.likes.results.slice(0, 4).map((item) => (
+                      <LikedPoster key={item.content_id} item={item} />
+                    ))}
+                  </div>
+                )}
               </Section>
               <Section title="최근 남긴 평점" description="내가 본 이야기, 내가 느낀 만큼" link={{ label: "평점 전체보기", href: PROFILE_LINKS.ratings }}>
-                {/* TODO(8-1 Step 2 2단계): data.summary.recent_ratings 3개 한 줄 카드 */}
-                <Placeholder loading={loading} height="h-[336px]" />
+                {!data ? (
+                  <Placeholder loading={loading} height="h-[336px]" />
+                ) : data.summary.recent_ratings.length === 0 ? (
+                  <EmptyState title="아직 남긴 평점이 없어요" description="작품을 눌러 상세 정보에서 별점을 남겨 보세요." action={BROWSE} />
+                ) : (
+                  // profile-summary 의 recent_ratings = /me/ratings/ 첫 쪽 3개 (최근 평가순)
+                  <div className="flex flex-col gap-3">
+                    {data.summary.recent_ratings.map((item) => (
+                      <RecentRatingRow key={item.content_id} item={item} />
+                    ))}
+                  </div>
+                )}
               </Section>
             </div>
             <div className="flex min-w-0 flex-col gap-12">
