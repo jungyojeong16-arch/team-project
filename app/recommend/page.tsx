@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { openContentDetail } from "../_components/content-detail-modal";
-import { ExpandButton, RangeHeader, useExpand } from "../_components/expand-list";
+import { ExpandButton, RangeHeader } from "../_components/expand-list";
 import { ChipGroup, GenreSelect, PlatformFilter, ResultInfo, SectionTitle } from "../_components/filter-bar";
 import { openLoginModal } from "../_components/login-modal";
 import { PosterCard } from "../_components/poster-card";
@@ -261,10 +261,29 @@ function PageTabs() {
  * ② 목록 — 20개씩 묶음 + [펼치기] + 진행 표시
  * ========================================================================== */
 
+/** 펼친 묶음의 순위 범위 → "1–20" · "1–20·41–50" */
+const shownRanges = (groups: { from: number; to: number }[]) => {
+  const merged: { from: number; to: number }[] = [];
+  for (const g of groups) {
+    const last = merged[merged.length - 1];
+    if (last && last.to + 1 === g.from) last.to = g.to;
+    else merged.push({ ...g });
+  }
+  return merged.map((r) => `${r.from}–${r.to}`).join("·");
+};
+
 function RecommendList({ list }: { list: RecommendationList }) {
   const total = list.results.length;
-  const { visible, hasMore, expand } = useExpand(total, GROUP_SIZE);
-  const groups = Array.from({ length: Math.ceil(visible / GROUP_SIZE) }, (_, g) => list.results.slice(g * GROUP_SIZE, Math.min((g + 1) * GROUP_SIZE, visible)));
+  // Figma 144:36660: 1–20위는 펼친 채로, 21–40위·41–50위는 묶음마다 [펼치기] 줄이 자기 자리에 따로 있음
+  const [opened, setOpened] = useState<number[]>([0]);
+  const groups = Array.from({ length: Math.ceil(total / GROUP_SIZE) }, (_, g) => {
+    const from = g * GROUP_SIZE + 1;
+    const to = Math.min((g + 1) * GROUP_SIZE, total);
+    return { index: g, from, to, items: list.results.slice(from - 1, to), open: opened.includes(g) };
+  });
+  const openGroups = groups.filter((g) => g.open);
+  const visible = openGroups.reduce((sum, g) => sum + g.items.length, 0);
+  const hasMore = visible < total;
   const madeAt = list.recommended_at
     ? new Date(list.recommended_at).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false })
     : null;
@@ -274,25 +293,32 @@ function RecommendList({ list }: { list: RecommendationList }) {
       <ResultInfo
         left={
           <>
-            {list.tpo} · 총 {total}개 작품 · 1–{visible}위 표시
+            {list.tpo} · 총 {total}개 작품 · {shownRanges(openGroups)}위 표시
           </>
         }
         right={madeAt ? `오늘 ${madeAt}에 만든 추천 · 취향 점수 순` : "취향 점수 순"}
       />
 
-      {groups.map((items, g) => (
-        <section key={g} className="flex flex-col gap-5" aria-label={`${g * GROUP_SIZE + 1}–${g * GROUP_SIZE + items.length}위`}>
-          <RangeHeader accent from={g * GROUP_SIZE + 1} to={g * GROUP_SIZE + items.length} note="상황별 큐레이션 · 취향 점수 순" />
-          {/* 카드 폭 고정, 한 줄에 최대 5개 (Figma 1440 화면: 190 × 5 + 16 × 4 = 1014) */}
-          <div className="flex max-w-[1014px] flex-wrap gap-x-4 gap-y-5">
-            {items.map((item, i) => (
-              <RecommendCard key={item.content.id} item={item} position={g * GROUP_SIZE + i + 1} />
-            ))}
-          </div>
-        </section>
-      ))}
-
-      {hasMore && <ExpandButton from={visible + 1} to={Math.min(visible + GROUP_SIZE, total)} onClick={expand} />}
+      {groups.map((group) =>
+        group.open ? (
+          <section key={group.index} className="flex flex-col gap-5" aria-label={`${group.from}–${group.to}위`}>
+            <RangeHeader accent from={group.from} to={group.to} note="상황별 큐레이션 · 취향 점수 순" />
+            {/* 카드 폭 고정, 한 줄에 최대 5개 (Figma 1440 화면: 190 × 5 + 16 × 4 = 1014) */}
+            <div className="flex max-w-[1014px] flex-wrap gap-x-4 gap-y-5">
+              {group.items.map((item, i) => (
+                <RecommendCard key={item.content.id} item={item} position={group.from + i} />
+              ))}
+            </div>
+          </section>
+        ) : (
+          <ExpandButton
+            key={group.index}
+            from={group.from}
+            to={group.to}
+            onClick={() => setOpened((o) => [...o, group.index])}
+          />
+        ),
+      )}
 
       {/* Figma "Ranking progress" 144:37604 */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-t border-white/5 pb-2 pt-7">

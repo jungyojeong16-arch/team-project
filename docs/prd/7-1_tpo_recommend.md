@@ -2,7 +2,7 @@
 
 | 항목 | 내용 |
 |---|---|
-| 상태 | ✅ 완료 (11/19, 11/22 6-1 통합 랭킹과 합친 뒤 다시 확인) — 추천 점수·TOP 50 저장, 한 줄 이유(문장 틀, D10), 추천 API 2개, 맞춤 추천 화면(Figma 144:36577), 홈 오늘의 추천 연결 · 화면 검수 대기(정재준) · LLM 문구는 D10 다시 결정 시 · 11/25 정확도 확인 ② 명령 `recommend_accuracy` 추가 (교수님 지적 4번, 기준·결과는 `docs/presentation/추천 정확도 기준과 확인 방법.md`) |
+| 상태 | ✅ 완료 (11/19, 11/22 6-1 통합 랭킹과 합친 뒤 다시 확인) — 추천 점수·TOP 50 저장, 한 줄 이유(문장 틀, D10), 추천 API 2개, 맞춤 추천 화면(Figma 144:36577), 홈 오늘의 추천 연결 · 12/1 Figma 최종 비교 ✅(홍준화 — 펼치기 줄을 묶음마다로 고침) · 정재준 서버 화면 검수 남음 · LLM 문구는 D10 다시 결정 시 · 11/25 정확도 확인 ② 명령 `recommend_accuracy` 추가 (교수님 지적 4번, 기준·결과는 `docs/presentation/추천 정확도 기준과 확인 방법.md`) |
 | Figma | [맞춤 추천 (TPO TOP 50)](https://www.figma.com/design/MCj90ViECjscPBHzbGNyqq?node-id=144-36577), 홈의 오늘의 추천 영역([Home Feed](https://www.figma.com/design/MCj90ViECjscPBHzbGNyqq?node-id=9-5)) |
 | 코드 | `backend/core/recommend.py`(점수·묶음), `backend/core/curation.py`(한 줄 이유·상황 라벨), `views.py`(recommendations·recommendations_refresh), `home.py`(hero), `app/recommend/page.tsx`, `app/_lib/viewfit.ts`(fetchRecommendations), 공통 부품 `ChipGroup`·`TopPickCard`(plainLabel·note)·`RangeHeader`(accent·note), 테스트 `RecommendationTests` · 정확도 확인 `management/commands/recommend_accuracy.py`(테스트 `RecommendAccuracyTests`) |
 | 테이블 | `recommendation`(member, content, tpo, rank, **reason**(D9), feedback, recommended_at), `content_tpo`, `genre_preference`, `watch_history`, `rating`, `content_like`, `ranking` |
@@ -76,7 +76,7 @@
 - [x] `recommendation`에 오늘 날짜로 50행 (같은 추천일시, rank 1~50 — 로컬 SQLite 확인. MariaDB는 각자 PC에서 HeidiSQL로)
 - [x] LLM 키가 없어도 화면이 깨지지 않고 문장 틀로 나온다 (D10: 지금은 문장 틀만)
 - [x] 홈의 오늘의 추천이 이 목록의 1위와 같다 (테스트 `test_home_today_pick_is_first_recommendation`, 브라우저 확인). 홈의 한 줄 문구는 11/22부터 이 화면의 한 줄 이유 대신 설문 답으로 만듦 (0-4 참고 — 홈 칩의 시간대와 어긋나지 않게)
-- [ ] 화면이 Figma 144:36577 과 같다 — 데스크톱·휴대폰(375px) 확인, 정재준 검수 대기. Figma 의 "샘플 추천 / 가상 작품 / 실제 개인화 데이터 아님" 문구는 실제 추천이라 빼고, 안내 상자는 추천 방법 설명으로 바꿈
+- [x] 화면이 Figma 144:36577 과 같다 — 데스크톱·휴대폰(375px) 확인(11/19). **12/1 홍준화 Figma 최종 비교(1440px)**: 소개·TOP 3·탭·필터·카드(190px × 5)·진행 표시는 같음, 다른 곳 1개 고침 — Figma 는 21–40위·41–50위 [펼치기] 줄이 묶음마다 자기 자리에 따로 있는데(144:37069·144:37422) 한 줄씩만 보였음 → 남은 묶음마다 줄을 보여 주고 아무 묶음이나 먼저 펼칠 수 있게(위 안내는 "1–20·41–50위 표시"처럼). 정재준 서버 검수는 남음. Figma 의 "샘플 추천 / 가상 작품 / 실제 개인화 데이터 아님" 문구는 실제 추천이라 빼고, 안내 상자는 추천 방법 설명으로 바꿈
 
 ## 7. 범위 밖
 - 딥러닝 추천 모델 학습, 위치(GPS) 기반 상황 자동 판단
