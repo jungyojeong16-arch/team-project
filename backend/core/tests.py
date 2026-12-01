@@ -336,8 +336,38 @@ class ImportTmdbTests(TestCase):
         self.assertIn("수정 2", out)
 
     def test_limit_is_respected(self):
-        self.run_import(movies=1, series=0)
+        self.run_import(movies=1, series=0, korean=0, classic=0)
         self.assertEqual(Content.objects.count(), 1)
+
+    def test_korean_and_classic_sources_fill_without_duplicates(self):
+        """12/1 — 요즘 인기 + 한국(인기·평가 많은 순) + 명작을 따로 고르고, 겹치는 작품은 한 번만"""
+        calls = []
+        lists = {  # (sort_by, 원어) → 목록
+            ("popularity.desc", None): [2, 1],  # 2 는 OTT 없음
+            ("popularity.desc", "ko"): [1, 3],  # 1 은 앞에서 이미 저장 → 3
+            ("vote_count.desc", "ko"): [3],  # 3 도 이미 저장 → 더 없음
+            ("vote_count.desc", None): [2, 1, 3],  # 모두 이미 봄
+        }
+
+        def fake(path, **params):
+            if path == "/discover/tv":  # 한국·명작 수는 시리즈에도 적용 — 이 테스트는 영화만 봄
+                return {"page": 1, "total_pages": 1, "results": []}
+            if path == "/discover/movie":
+                calls.append((path, params.get("sort_by"), params.get("with_original_language")))
+                key = (params["sort_by"], params.get("with_original_language"))
+                return {"page": 1, "total_pages": 1, "results": [{"id": i} for i in lists[key]]}
+            return FAKE_TMDB[path]
+
+        out = StringIO()
+        with mock.patch("core.tmdb.get", side_effect=fake):
+            call_command("import_tmdb", movies=1, series=0, korean=2, classic=1, stdout=out, stderr=StringIO())
+        self.assertEqual(sorted(Content.objects.values_list("tmdb_id", flat=True)), [1, 3])
+        self.assertEqual(
+            [c[1:] for c in calls],
+            [("popularity.desc", None), ("popularity.desc", "ko"), ("vote_count.desc", "ko"), ("vote_count.desc", None)],
+        )
+        self.assertIn("영화 2개", out.getvalue())
+        self.assertIn("OTT 없어서 건너뜀 1", out.getvalue())  # 2 는 한 번만 셈
 
     @override_settings(TMDB_API_TOKEN="")
     def test_missing_token_stops_with_message(self):
@@ -444,6 +474,14 @@ class SeedDemoTests(TestCase):
         Content.objects.all().delete()
         with self.assertRaisesMessage(CommandError, "import_tmdb"):
             call_command("seed_demo", stdout=StringIO())
+
+    def test_ratings_per_member_grow_with_contents(self):
+        """작품이 200개보다 많으면 회원 1명이 평가하는 작품 수도 비율만큼 (작품마다 평점 수 유지)"""
+        from .management.commands.seed_demo import ratings_range
+
+        self.assertEqual(ratings_range(45), (20, 40))
+        self.assertEqual(ratings_range(200), (20, 40))
+        self.assertEqual(ratings_range(600), (60, 120))
 
 
 # =============================================================================

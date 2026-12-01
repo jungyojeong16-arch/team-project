@@ -114,9 +114,9 @@ python manage.py runserver
 2. `backend/.env` 맨 아래 `TMDB_API_TOKEN=` 뒤에 붙여넣기 (`.env` 가 없으면 `.env.example` 을 복사해서 만들기)
 3. 실행
 ```powershell
-python manage.py import_tmdb                          # 영화 100 + 시리즈 100 (기본, 몇 분 걸림)
-python manage.py import_tmdb --movies 500 --series 500 # 더 많이
-python manage.py seed_demo                            # 시연용 가상 회원 60명·평점 (작품 40개 이상 필요)
+python manage.py import_tmdb                          # 기본: 영화·시리즈 각각 요즘 인기 150 + 한국 작품 100 + 명작 50 (최대 600개, 10분 안팎)
+python manage.py import_tmdb --movies 500 --series 500 --korean 0 --classic 0   # 인기순만 1,000개
+python manage.py seed_demo                            # 시연용 가상 회원 60명·평점 (작품 40개 이상 필요, 작품이 많으면 평점도 늘어남 — 작품을 더 모았으면 다시 실행)
 python manage.py seed_demo --clear                    # 가상 회원과 그 기록만 지우기
 python manage.py import_tmdb --relink                 # TMDB 접속 없이 OTT 바로가기 주소만 다시 만들기 (12/1 디즈니+ 첫 화면으로 바뀜 → 한 번 실행)
 ```

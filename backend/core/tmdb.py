@@ -92,16 +92,29 @@ def get(path, _retries=RETRIES, _timeout=15, **params):
     raise TmdbError(f"TMDB 요청 실패 ({_retries}번 시도): {path} — {last_error}")
 
 
-def discover(content_type, page=1):
-    """한국(KR)에서 구독형 OTT 로 볼 수 있는 인기 작품 한 페이지(20개)"""
+# 작품을 고르는 방법 (12/1 정준교 — 인기순만으로는 한국 작품·옛날 명작이 거의 안 들어와서 나눠 모음)
+#   popular        요즘 인기 (전 세계 인기도 순)
+#   korean         한국어 작품 · 요즘 인기 순
+#   korean_famous  한국어 작품 · 평가 많은 순 (기생충·부산행처럼 오래 사랑받은 작품)
+#   classic        평가 많은 순 (한때 유명했던 명작)
+DISCOVER_SOURCES = {
+    "popular": {"sort_by": "popularity.desc"},
+    "korean": {"sort_by": "popularity.desc", "with_original_language": "ko"},
+    "korean_famous": {"sort_by": "vote_count.desc", "with_original_language": "ko"},
+    "classic": {"sort_by": "vote_count.desc"},
+}
+
+
+def discover(content_type, page=1, source="popular"):
+    """한국(KR)에서 구독형 OTT 로 볼 수 있는 작품 한 페이지(20개) — 고르는 방법은 DISCOVER_SOURCES"""
     return get(
         f"/discover/{TMDB_KIND[content_type]}",
         language="ko-KR",
         watch_region="KR",
         with_watch_monetization_types="flatrate",
-        sort_by="popularity.desc",
         include_adult="false",
         page=page,
+        **DISCOVER_SOURCES[source],
     )
 
 
