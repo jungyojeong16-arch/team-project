@@ -17,6 +17,10 @@ import { PlatformBadge } from "./platform-badge";
  * ========================================================================== */
 
 const OPEN_EVENT = "viewfit:content-detail";
+const CLOSE_EVENT = "viewfit:content-detail-close";
+/** 팝업이 열리고 닫힐 때 — 홈 오늘의 추천 예고편이 팝업과 겹치지 않게 멈췄다가 다시 (12/1) */
+export const DETAIL_OPEN_EVENT = OPEN_EVENT;
+export const DETAIL_CLOSE_EVENT = CLOSE_EVENT;
 const MAX_PLATFORMS = 3;
 /** 세대별 평균은 평가가 이 수 이상인 연령대만 (4-1 FR2) */
 const MIN_AGE_COUNT = 3;
@@ -35,7 +39,10 @@ export function ContentDetailHost() {
     window.addEventListener(OPEN_EVENT, onOpen);
     return () => window.removeEventListener(OPEN_EVENT, onOpen);
   }, []);
-  const close = useCallback(() => setDetail(null), []);
+  const close = useCallback(() => {
+    setDetail(null);
+    window.dispatchEvent(new Event(CLOSE_EVENT));
+  }, []);
   return detail ? <ContentDetailModal key={detail.movie.id} movie={detail.movie} context={detail.context} onClose={close} /> : null;
 }
 
