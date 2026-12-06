@@ -149,6 +149,7 @@ const briefMeta = (c: ContentBrief) => [c.release_year, ...c.genres.slice(0, 2)]
 /** 검색 결과(또는 서버에 저장된 작품) → "저장된 작품" 한 줄 */
 export const watchedFromBrief = (c: ContentBrief): WatchedItem => ({
   id: `content-${c.id}`, content_id: c.id, title: c.title, meta: briefMeta(c), platform: c.platforms[0] ?? null,
+  poster_url: c.poster_url || null,
 });
 
 /** hideHeading: 화면 쪽에서 제목·설명을 따로 그릴 때 (8-1 취향 수정) — 기본값은 설문 화면 그대로 */

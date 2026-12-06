@@ -39,6 +39,8 @@ export interface WatchedItem {
   title: string;
   meta: string; // "2025 · 드라마 · 로맨스" 또는 "직접 입력한 작품"
   platform: string | null; // PlatformCode
+  /** 작품 포스터 (8-1 취향 수정 카드 — /me/ memorable_contents·검색 결과의 poster_url). 예전 기록은 없을 수 있음 */
+  poster_url?: string | null;
 }
 
 export interface OnboardingAnswers {
