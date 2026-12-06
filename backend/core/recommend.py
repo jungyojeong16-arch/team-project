@@ -21,9 +21,16 @@
         · 오늘 만든 묶음이 없을 때 (하루 첫 방문)
         · 설문·취향을 다시 저장했을 때 (member.survey_completed_at 이 묶음보다 나중)
         · POST /recommendations/refresh/ (8-1·8-2) — 전체 상황 묶음을 새로 만들면 상황별 묶음도 다음 조회 때 새로 만듦
+
+8-2 최근 관심사 반영 (docs/prd/8-2_interest_update.md — 12/1 홍준화가 이어서 함)
+    최근 관심 작품 = 최근 14일의 [바로 보기](direct)·좋아요·4.0점 이상 평점 작품 (비선호 장르 작품은 뺌)
+    물어보는 조건 = 마지막 전체 상황 묶음 뒤에 새 관심 작품이 3개 이상             interest_check
+    회원이 동의하면 그 작품들의 장르와 겹칠 때 장르 1개당 +2 를 더해 새 묶음      build_recommendations(use_recent_activity=True)
+        - 비선호 장르 제외는 그대로 (후보 단계에서 빠짐). 동의를 따로 저장하지 않음 — 다음 날 묶음은 원래 점수
 """
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
+from datetime import timedelta
 from decimal import Decimal
 
 from django.db import transaction
@@ -43,6 +50,9 @@ LOVED_WORK_POINT = 1
 LOVED_WORK_MAX = 4
 LOVED_SCORE = Decimal("4.0")
 NO_RANK = 10**6  # 통합 랭킹에 없는 작품
+RECENT_DAYS = 14  # 8-2 최근 활동 기간
+RECENT_GENRE_POINT = 2  # 8-2 최근 관심 작품 장르와 겹치면 장르 1개당 +2
+ASK_MIN_WORKS = 3  # 8-2 새 관심 작품이 3개 이상이면 물어봄
 
 
 # =============================================================================
@@ -58,6 +68,7 @@ class Taste:
     seen: set = field(default_factory=set)  # 평가했거나 시청 기록이 있는 작품 번호
     loved_genres: list = field(default_factory=list)  # 기억에 남는 작품·좋아요·평점 4.0 이상 작품마다 장르 번호 집합
     age_group: str | None = None
+    recent_genres: set = field(default_factory=set)  # 8-2 — 회원이 동의했을 때만 채움 (최근 관심 작품의 장르 번호)
 
 
 def load_taste(member):
@@ -124,12 +135,18 @@ def age_average_points(content, taste):
     return float(sum(scores) / len(scores)) if scores else 0.0
 
 
+def recent_activity_points(content, taste):
+    """8-2 — 최근 관심 작품 장르와 겹치면 장르 1개당 +2 (동의하지 않았으면 recent_genres 가 비어 있어 0)"""
+    return RECENT_GENRE_POINT * len(genre_ids(content) & taste.recent_genres)
+
+
 def score(content, taste, tpo=None):
     return (
         liked_genre_points(content, taste)
         + situation_points(content, tpo)
         + loved_work_points(content, taste)
         + age_average_points(content, taste)
+        + recent_activity_points(content, taste)
     )
 
 
@@ -182,10 +199,15 @@ def assign_situations(contents, tpo, liked_names):
 # =============================================================================
 
 
-def build_recommendations(member, tpo=None, limit=BATCH_SIZE):
+def build_recommendations(member, tpo=None, limit=BATCH_SIZE, use_recent_activity=False):
     """점수를 계산해 상위 limit 개를 recommendation 에 새 묶음으로 저장하고, 저장한 행 목록을 돌려줌.
-    돌려주는 행의 content 는 작품 카드에 필요한 장르·OTT·평점·상황을 이미 불러온 상태입니다."""
+    돌려주는 행의 content 는 작품 카드에 필요한 장르·OTT·평점·상황을 이미 불러온 상태입니다.
+    use_recent_activity: 8-2 에서 회원이 동의했을 때만 — 최근 관심 작품 장르 점수(+2)를 더함"""
     taste = load_taste(member)
+    if use_recent_activity:
+        taste.recent_genres = set(
+            m.ContentGenre.objects.filter(content_id__in=recent_interest_works(member)).values_list("genre_id", flat=True)
+        )
     contents = [content for content, _ in rank_contents(taste, tpo, limit)]
     rows = [
         m.Recommendation(member=member, content=content, tpo=tpo, rank=rank, reason=make_reason(situation, genre))
@@ -205,6 +227,62 @@ def build_recommendations(member, tpo=None, limit=BATCH_SIZE):
 
 def latest_stamp(member, tpo=None):
     return m.Recommendation.objects.filter(member=member, tpo=tpo).aggregate(at=Max("recommended_at"))["at"]
+
+
+# =============================================================================
+# 8-2 최근 관심사 반영 — 물어볼지 · 최근 관심 작품
+# =============================================================================
+
+
+def recent_interest_works(member, since=None, now=None):
+    """최근 관심 작품 번호 (최신 활동순, 한 번씩) — 최근 14일의 [바로 보기](direct)·좋아요·4.0점 이상 평점.
+    since 가 있으면 그 뒤 활동만. 설문 비선호 장르가 들어간 작품은 뺌 (PRD 5번: 모두 비선호면 묻지 않음)"""
+    now = now or timezone.now()
+    start = now - timedelta(days=RECENT_DAYS)
+    if since and since > start:
+        start = since
+    events = list(
+        m.WatchHistory.objects.filter(member=member, source=m.WatchSource.DIRECT, watched_at__gt=start).values_list(
+            "watched_at", "content_id"
+        )
+    )
+    events += list(m.ContentLike.objects.filter(member=member, liked_at__gt=start).values_list("liked_at", "content_id"))
+    events += list(
+        m.Rating.objects.filter(member=member, score__gte=LOVED_SCORE, updated_at__gt=start).values_list(
+            "updated_at", "content_id"
+        )
+    )
+    disliked = set(
+        member.genre_preferences.filter(kind=m.PreferenceKind.DISLIKE).values_list("genre_id", flat=True)
+    )
+    blocked = (
+        set(
+            m.ContentGenre.objects.filter(content_id__in={c for _, c in events}, genre_id__in=disliked).values_list(
+                "content_id", flat=True
+            )
+        )
+        if disliked
+        else set()
+    )
+    works = []
+    for _, content_id in sorted(events, key=lambda e: e[0], reverse=True):
+        if content_id not in blocked and content_id not in works:
+            works.append(content_id)
+    return works
+
+
+def interest_check(member, now=None):
+    """GET /me/interest-check/ — 마지막 전체 상황 추천 묶음 뒤 새 관심 작품이 3개 이상이면 물어봄.
+    {should_ask, new_activity_count, sample_content_id(가장 최근 관심 작품)} — 설문 전이거나 묶음이 없으면 묻지 않음"""
+    stamp = latest_stamp(member, None)
+    if member.survey_completed_at is None or stamp is None:
+        return {"should_ask": False, "new_activity_count": 0, "sample_content_id": None}
+    works = recent_interest_works(member, since=stamp, now=now)
+    return {
+        "should_ask": len(works) >= ASK_MIN_WORKS,
+        "new_activity_count": len(works),
+        "sample_content_id": works[0] if works else None,
+    }
 
 
 def latest_batch(member, tpo=None):

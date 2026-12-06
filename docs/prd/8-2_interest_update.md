@@ -2,9 +2,9 @@
 
 | 항목 | 내용 |
 |---|---|
-| 상태 | ⬜ 예정 (11/30, P2) · 우선순위 P2 |
+| 상태 | ✅ 완료 (12/1, 홍준화가 이어서 함 — Step 1 API·Step 2 팝업) · 우선순위 P2 · 정재준 화면 검수 ⬜ |
 | Figma | [최근 관심사 반영 확인](https://www.figma.com/design/MCj90ViECjscPBHzbGNyqq?node-id=224-5091) (홈 위에 뜨는 팝업) |
-| 코드(예정) | `views.py`(interest_check, interest_apply), `backend/core/recommend.py`(최근 활동 점수), `app/_components/interest-modal.tsx` |
+| 코드 | `views.py`(interest_check, interest_apply), `backend/core/recommend.py`(recent_interest_works · interest_check · 최근 활동 점수 `recent_activity_points`, `build_recommendations(use_recent_activity=True)`), `app/_components/interest-modal.tsx`, `app/_lib/interest.ts`, 홈 `app/page.tsx`, 테스트 `InterestUpdateTests` |
 | 테이블 | `watch_history`(direct), `content_like`, `rating`, `recommendation` |
 | 담당 | **정재준** (PRD 확정·바이브 코딩) |
 | 함께 확인 | 홍준화(추천 기준), 정준교(API) |
@@ -25,7 +25,7 @@
 | FR4 | [지금 추천 유지] · 닫기 → 아무것도 바꾸지 않고 오늘은 다시 묻지 않음 | 필수 |
 
 ### 팝업을 띄우는 조건
-- 마지막으로 추천을 만든 뒤 **새 활동이 3개 이상** (바로 보기 기록 direct, 좋아요, 4.0점 이상 평점 — 최근 14일)
+- 마지막으로 추천을 만든 뒤 **새 활동이 3개 이상** (12/1 정함: 같은 작품에 좋아요·평점을 다 해도 1개로 셈 = 새 관심 작품 3개) (바로 보기 기록 direct, 좋아요, 4.0점 이상 평점 — 최근 14일)
 - 오늘 이미 물어봤으면 띄우지 않음 (브라우저에 날짜 저장)
 - 7-2 피드백 팝업이 떠야 하면 그것을 먼저 (같은 방문에 팝업 1개만)
 
@@ -46,11 +46,11 @@
 - 최근 활동 작품이 모두 비선호 장르면 팝업을 띄우지 않는다.
 
 ## 6. 완료 기준
-- [ ] 좋아요 3개를 누른 뒤 홈 새로고침 → 팝업
-- [ ] [지금 추천 유지] → 오늘의 추천 그대로, 다시 새로고침해도 팝업 없음
-- [ ] (다음 날로 바꿔) [반영해서 추천 바꾸기] → `recommendation`에 새 묶음, 홈 추천이 바뀜
-- [ ] 반영 후에도 비선호 장르 작품은 추천에 없다
-- [ ] 화면이 Figma 224:5091 과 같다
+- [x] 좋아요 3개를 누른 뒤 홈 새로고침 → 팝업 (테스트 `test_two_new_works_do_not_ask_three_do` · 12/1 홍준화 PC 브라우저 — 7-2 재방문 팝업이 있으면 그것이 먼저, [나중에 할게요] 뒤 다시 열면 8-2)
+- [x] [지금 추천 유지] → 오늘의 추천 그대로, 다시 새로고침해도 팝업 없음 (유지·닫기·반영 모두 브라우저에 오늘 날짜만 저장 — 브라우저에서는 반영 뒤 새로고침으로 확인, 묻기만 해서는 서버에 저장 안 함은 테스트)
+- [x] (다음 날로 바꿔) [반영해서 추천 바꾸기] → `recommendation`에 새 묶음, 홈 추천이 바뀜 (테스트 `test_apply_adds_recent_genre_points_and_keeps_dislike` · 홍준화 PC: 오늘의 추천 "명탐정 코난" → "구미호뎐")
+- [x] 반영 후에도 비선호 장르 작품은 추천에 없다 (테스트 · 홍준화 PC 새 묶음 50개 중 공포 0개)
+- [x] 화면이 Figma 224:5091 과 같다 — 12/1 홍준화 비교. 다른 점 2개(일부러): PRD FR1 의 "최근 관심 작품 1개"를 보여 주려고 작품 줄을 넣음, 닫기는 공용 팝업의 ✕ 버튼(7-2 와 같음). 정재준 검수 남음
 
 ## 7. 범위 밖
 - 작품 상세를 열어 본 기록(조회 기록) 저장 — 지금은 [바로 보기] 기록만 사용

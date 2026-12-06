@@ -49,6 +49,8 @@ API 목록 (주소 앞에 /api/v1 이 붙음)
   GET  /me/                    내 정보 + 설문 결과              * 로그인 필요
   PUT  /me/survey/             취향 설문 저장 (+ 기억에 남는 작품)  * 로그인 필요
   GET  /me/profile-summary/    8-1 프로필 요약 (좋아요·평점 수·평균, 최근 평점 3개, 가입일 …)  * 로그인 필요
+  GET  /me/interest-check/     8-2 최근 관심사를 추천에 반영할지 물어볼지  * 로그인 필요
+  POST /me/interest-apply/     8-2 최근 관심사 반영해서 추천 새로 만들기 → 새 1위  * 로그인 필요
 
 로그인이 필요한 API 는 요청 헤더에  Authorization: Token <토큰>  을 붙입니다.
 """
@@ -421,12 +423,46 @@ def my_ratings(request):
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def profile_summary(request):
-    """프로필 화면 계산값 한 번에 — stats · recent_ratings(5-1 나의 평점과 같은 모양) · taste · peer · joined_at"""
+    """프로필 화면 계산값 한 번에 — stats · intro · recent_ratings(5-1 나의 평점과 같은 모양) · taste · peer ·
+    generation_preview({my_score, movie} — 12/1 FR6) · joined_at"""
     data = profile.profile_summary(request.user)
     rows = data["recent_ratings"]
-    cards = rating_logic.cards_by_id([r.content_id for r in rows])
+    preview = data["generation_preview"]
+    cards = rating_logic.cards_by_id([r.content_id for r in rows] + ([preview["content_id"]] if preview else []))
     data["recent_ratings"] = [_my_rating_payload(r, cards[r.content_id]) for r in rows]
+    if preview:
+        card = cards.get(preview["content_id"])
+        data["generation_preview"] = (
+            {"my_score": preview["my_score"], "movie": ContentCardSerializer(card).data} if card else None
+        )
     return Response(data)
+
+
+# -----------------------------------------------------------------------------
+# 8-2 최근 관심사 반영 (정재준 담당 · 12/1 홍준화가 이어서) — 조건·점수는 core/recommend.py
+# -----------------------------------------------------------------------------
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def interest_check(request):
+    """{should_ask, new_activity_count, sample_content(가장 최근 관심 작품 카드 또는 null)} — 아무것도 저장하지 않음"""
+    data = recommend.interest_check(request.user)
+    content_id = data.pop("sample_content_id")
+    card = rating_logic.cards_by_id([content_id]).get(content_id) if content_id else None
+    data["sample_content"] = ContentCardSerializer(card).data if card else None
+    return Response(data)
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def interest_apply(request):
+    """회원이 [반영해서 추천 바꾸기]를 눌렀을 때만 — 최근 관심 작품 장르 점수(+2)를 더해 전체 상황 추천을 새로 만듦.
+    {count, top(새 추천 1위 작품 카드 또는 null)}"""
+    if request.user.survey_completed_at is None:
+        return Response(SURVEY_REQUIRED, status=status.HTTP_403_FORBIDDEN)
+    rows = recommend.build_recommendations(request.user, use_recent_activity=True)
+    return Response({"count": len(rows), "top": ContentCardSerializer(rows[0].content).data if rows else None})
 
 
 # -----------------------------------------------------------------------------

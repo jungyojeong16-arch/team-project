@@ -1761,16 +1761,77 @@ class ProfileSummaryTests(APITestCase):
         self.assertEqual(res.status_code, 200, res.data)
         self.assertEqual(res.data["stats"], {"like_count": 0, "rating_count": 0, "rating_average": None})
         self.assertEqual(res.data["recent_ratings"], [])
-        self.assertEqual(res.data["taste"], {"basis": "none", "genres": [], "main_situation": None})  # 2단계 전
+        self.assertEqual(
+            res.data["taste"],
+            {"basis": "none", "genres": [], "main_situation": None, "main_situation_label": None, "headline": None, "keywords": []},
+        )  # 2단계 전 (headline·keywords·main_situation_label 은 12/1 Step 2)
         self.assertEqual(
             res.data["peer"],
             {"age_group": "20s", "age_group_label": "20대", "my_average": None, "peer_average": None, "difference": None, "compared_count": 0},
         )  # 3단계 전
+        self.assertIsNone(res.data["generation_preview"])  # FR6 — 평가한 작품이 없음
+        self.assertEqual(res.data["intro"], "과제 끝나면, 좋은 이야기 한 편.")  # D8 — 학생
         self.assertEqual(res.data["joined_at"], timezone.localdate().isoformat())
 
         nobody = Member.objects.create_user("np@x.kr", "무응답", "viewfit123!")  # 연령대 '응답 안 함'
         self.client.force_authenticate(nobody)
-        self.assertIsNone(self.client.get(self.URL).data["peer"])  # 화면에서 또래 비교 영역 숨김
+        res = self.client.get(self.URL)
+        self.assertIsNone(res.data["peer"])  # 화면에서 또래 비교 영역 숨김
+        self.assertEqual(res.data["intro"], "오늘도, 좋은 이야기 한 편.")  # D8 — 직업 응답 안 함
+
+    def test_intro_from_job(self):
+        """D8 (12/1) — 한 줄 소개는 설문 직업으로"""
+        from .profile import intro
+
+        for job, text in [("office", "퇴근하면, 좋은 이야기 한 편."), ("seeking", "쉬어 가는 날, 좋은 이야기 한 편."), ("etc", "오늘도, 좋은 이야기 한 편.")]:
+            self.assertEqual(intro(Member(job=job)), text)
+
+    def test_taste_words(self):
+        """FR3 취향 키워드 (12/1) — 장르 비율 상위 2개로 문장(을/를), 해시태그는 상위 장르 + 주로 찾는 상황 (최대 3개)"""
+        from .profile import taste_words
+
+        genres = [{"name": "드라마", "percent": 50}, {"name": "로맨스", "percent": 30}, {"name": "SF", "percent": 20}]
+        self.assertEqual(
+            taste_words(genres, None),
+            ("여운이 남는 이야기, 설레는 순간을 좋아해요", ["#여운", "#설렘", "#상상력"]),  # Figma 130:846 문장
+        )
+        self.assertEqual(
+            taste_words(genres, "혼자 보는 밤"),
+            ("여운이 남는 이야기, 설레는 순간을 좋아해요", ["#여운", "#설렘", "#혼자보는밤"]),
+        )
+        self.assertEqual(taste_words([{"name": "SF", "percent": 100}], None), ("상상 너머의 세계를 좋아해요", ["#상상력"]))  # 받침 없음 → 를
+        self.assertEqual(taste_words([], "퇴근 후"), (None, ["#퇴근길힐링"]))
+
+    def test_taste_headline_in_api(self):
+        """좋아요·4점 이상 작품 장르로 문장·키워드가 응답에 들어감"""
+        from .models import ContentGenre, Genre
+
+        romance, drama = Genre.objects.get(name="로맨스"), Genre.objects.get(name="드라마")
+        for content, genre in [(self.c[0], romance), (self.c[1], romance), (self.c[2], drama)]:
+            ContentGenre.objects.create(content=content, genre=genre)
+            Rating.objects.create(member=self.member, content=content, score=Decimal("4.5"))
+        taste = self.client.get(self.URL).data["taste"]
+        self.assertEqual(taste["headline"], "설레는 순간, 여운이 남는 이야기를 좋아해요")  # 로맨스 67% · 드라마 33%
+        self.assertEqual(taste["keywords"], ["#설렘", "#여운"])
+
+    def test_generation_preview(self):
+        """FR6 (12/1) — 내가 평가한 작품 중 20·30·40대 평가가 고른 작품 1개 + 내 점수, 카드에 연령대별 평균"""
+        raters = {
+            age: Member.objects.create_user(f"g{age}@x.kr", f"세대{age}", "viewfit123!", age_group=age)
+            for age in ["20s", "30s", "40s"]
+        }
+        # c[0]: 20·30·40대 모두 평가 / c[1]: 20대만 (연령대 1개라 후보 아님)
+        for age, score in [("20s", "3.5"), ("30s", "4.5"), ("40s", "5.0")]:
+            Rating.objects.create(member=raters[age], content=self.c[0], score=Decimal(score))
+        Rating.objects.create(member=raters["20s"], content=self.c[1], score=Decimal("3.0"))
+        Rating.objects.create(member=self.member, content=self.c[1], score=Decimal("2.0"))  # 더 최근에 평가했지만 후보 아님
+        Rating.objects.create(member=self.member, content=self.c[0], score=Decimal("4.5"))
+
+        preview = self.client.get(self.URL).data["generation_preview"]
+        self.assertEqual(preview["my_score"], 4.5)
+        self.assertEqual(preview["movie"]["title"], "프로필작품0")
+        by_age = {r["age_group"]: r["average"] for r in preview["movie"]["rating"]["by_age_group"]}
+        self.assertEqual((by_age["20s"], by_age["30s"], by_age["40s"]), (4.0, 4.5, 5.0))  # 20대는 나(4.5)와 평가자(3.5) 평균
 
     def test_login_required(self):
         """⑥ 로그인 안 하면 401"""
@@ -1918,6 +1979,127 @@ class ProfileSummaryTests(APITestCase):
         self.assertEqual(res.status_code, 200, res.data)
         self.assertIsNone(res.data["peer"])
         self.assertEqual(res.data["stats"]["rating_count"], 1)
+
+
+# =============================================================================
+# 8-2 최근 관심사 반영 — 물어볼지(새 관심 작품 3개) · 동의하면 최근 장르 +2 · 비선호 제외 그대로 (12/1 홍준화)
+# =============================================================================
+
+
+class InterestUpdateTests(APITestCase):
+    CHECK = "/api/v1/me/interest-check/"
+    APPLY = "/api/v1/me/interest-apply/"
+
+    @classmethod
+    def setUpTestData(cls):
+        from django.utils import timezone
+
+        from .models import ContentGenre, ContentPlatform, Genre, Platform
+
+        g = {n: Genre.objects.get(name=n) for n in ["드라마", "코미디", "공포"]}
+        netflix = Platform.objects.get(code="NETFLIX")
+
+        def make(title, genres):
+            c = Content.objects.create(title=title, content_type="movie", release_year=2024)
+            for name in genres:
+                ContentGenre.objects.create(content=c, genre=g[name])
+            ContentPlatform.objects.create(content=c, platform=netflix)
+            return c
+
+        cls.drama = make("드라마 한 편", ["드라마"])  # 선호 장르 +3
+        cls.new_comedy = make("새 코미디", ["코미디"])  # 최근 관심 장르(코미디)와 겹침
+        cls.comedies = [make(f"본 코미디{i}", ["코미디"]) for i in range(3)]  # 최근에 4점 이상 줄 작품
+        cls.horror = make("무서운 코미디", ["공포", "코미디"])  # 비선호(공포) — 추천·관심 작품 모두에서 빠짐
+
+        cls.member = Member.objects.create_user(
+            "i@x.kr", "관심", "viewfit123!", age_group="20s", survey_completed_at=timezone.now()
+        )
+        cls.member.genre_preferences.create(genre=g["드라마"], kind="like")
+        cls.member.genre_preferences.create(genre=g["공포"], kind="dislike")
+
+    def setUp(self):
+        from .recommend import build_recommendations
+
+        self.client.force_authenticate(self.member)
+        build_recommendations(self.member)  # 오늘의 추천 묶음 (이 뒤 활동만 '새 활동')
+
+    def rate(self, content, score="4.5"):
+        return Rating.objects.create(member=self.member, content=content, score=Decimal(score))
+
+    def test_two_new_works_do_not_ask_three_do(self):
+        """PRD 완료 기준 1 — 새 관심 작품 3개부터 물어봄, 예시 작품은 가장 최근 것"""
+        self.rate(self.comedies[0])
+        self.rate(self.comedies[1])
+        res = self.client.get(self.CHECK)
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual((res.data["should_ask"], res.data["new_activity_count"]), (False, 2))
+
+        self.rate(self.comedies[2])
+        res = self.client.get(self.CHECK)
+        self.assertEqual((res.data["should_ask"], res.data["new_activity_count"]), (True, 3))
+        self.assertEqual(res.data["sample_content"]["title"], "본 코미디2")
+
+    def test_counts_likes_and_direct_watch_but_not_low_scores_disliked_or_old(self):
+        """좋아요·[바로 보기]도 셈 / 4.0 미만·비선호 장르·14일 지난 활동은 안 셈"""
+        import datetime
+
+        from django.utils import timezone
+
+        from .models import ContentLike, WatchHistory
+
+        ContentLike.objects.create(member=self.member, content=self.comedies[0])
+        WatchHistory.objects.create(member=self.member, content=self.comedies[1], source="direct")
+        self.rate(self.drama, "3.5")  # 4.0 미만
+        self.rate(self.horror)  # 비선호 장르 작품
+        self.assertEqual(self.client.get(self.CHECK).data["new_activity_count"], 2)
+
+        old = self.rate(self.comedies[2])
+        Rating.objects.filter(pk=old.pk).update(updated_at=timezone.now() - datetime.timedelta(days=15))
+        self.assertEqual(self.client.get(self.CHECK).data["new_activity_count"], 2)
+
+    def test_activity_before_last_batch_is_not_new(self):
+        from .recommend import build_recommendations
+
+        for c in self.comedies:
+            self.rate(c)
+        build_recommendations(self.member)  # 다음 날 첫 방문처럼 새 묶음
+        res = self.client.get(self.CHECK).data
+        self.assertEqual((res["should_ask"], res["new_activity_count"]), (False, 0))
+
+    def test_apply_adds_recent_genre_points_and_keeps_dislike(self):
+        """PRD 완료 기준 3·4 — 동의하면 새 묶음(최근 장르 작품이 위로), 비선호 장르는 그대로 빠짐"""
+        from .models import Recommendation
+        from .recommend import build_recommendations, latest_batch
+
+        for c in self.comedies:
+            self.rate(c)
+        before = [r.content.title for r in build_recommendations(self.member)]
+        self.assertEqual(before, ["드라마 한 편", "새 코미디"])  # 둘 다 3점(선호 장르 / 좋아한 작품 장르 겹침) → 작품 번호 순
+
+        batches = Recommendation.objects.values("recommended_at").distinct().count()
+        res = self.client.post(self.APPLY)
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(res.data["top"]["title"], "새 코미디")  # 3 + 최근 코미디 장르 +2 = 5
+        self.assertEqual(Recommendation.objects.values("recommended_at").distinct().count(), batches + 1)
+        applied = [r.content.title for r in latest_batch(self.member)]  # 방금 저장된 묶음
+        self.assertEqual(applied[0], "새 코미디")
+        self.assertNotIn("무서운 코미디", applied)
+
+    def test_check_saves_nothing_and_login_survey_required(self):
+        from .models import Recommendation
+
+        count = Recommendation.objects.count()
+        self.client.get(self.CHECK)
+        self.assertEqual(Recommendation.objects.count(), count)  # 묻기만 해서는 저장 안 함 (PRD 5번)
+
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get(self.CHECK).status_code, 401)
+        self.assertEqual(self.client.post(self.APPLY).status_code, 401)
+
+        no_survey = Member.objects.create_user("ns@x.kr", "설문전", "viewfit123!")
+        self.client.force_authenticate(no_survey)
+        self.assertFalse(self.client.get(self.CHECK).data["should_ask"])
+        self.assertEqual(self.client.post(self.APPLY).status_code, 403)
 
 
 # =============================================================================
