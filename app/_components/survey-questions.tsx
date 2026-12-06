@@ -3,7 +3,7 @@
 /* 3-1 설문(/onboarding)과 8-1 취향 수정(/me/taste)이 같이 쓰는 질문 부품 (Figma 39:3071 크기: 칩 높이 38 · 글자 13 · 모서리 6) */
 
 import { useEffect, useId, useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
-import { Check, ListChecks, X } from "lucide-react";
+import { Check, Film, ListChecks, Plus, Search, X } from "lucide-react";
 import { SEARCH_MIN_LENGTH, searchContents, type ContentBrief, type PlatformCode } from "../_lib/viewfit";
 import type { OnboardingAnswers, WatchedItem } from "../_lib/account";
 import { PlatformTag } from "./onboarding-ui";
@@ -152,8 +152,10 @@ export const watchedFromBrief = (c: ContentBrief): WatchedItem => ({
   poster_url: c.poster_url || null,
 });
 
-/** hideHeading: 화면 쪽에서 제목·설명을 따로 그릴 때 (8-1 취향 수정) — 기본값은 설문 화면 그대로 */
+/** hideHeading: 화면 쪽에서 제목·설명을 따로 그릴 때 (8-1 취향 수정) — 이때만 Figma 220:6405 모양(돋보기·[+ 작품 추가]·카드 2열).
+ *  기본값은 설문 화면(3-1) 모양 그대로. 검색·키보드·중복 막기 동작은 두 화면이 같이 씀 */
 export function MemorableWorks({ answers, setAnswers, hideHeading = false }: { answers: Answers; setAnswers: SetAnswers; hideHeading?: boolean }) {
+  const taste = hideHeading;
   const watched = answers.history.watched;
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<ContentBrief[]>([]);
@@ -227,15 +229,20 @@ export function MemorableWorks({ answers, setAnswers, hideHeading = false }: { a
               else if (e.key === "ArrowUp" && candidates.length) { e.preventDefault(); setActive((i) => (i - 1 + candidates.length) % candidates.length); }
               else if (e.key === "Escape") setOpen(false);
             }}
-            placeholder="작품 제목을 입력하세요"
+            placeholder={taste ? "작품 제목을 입력해주세요" : "작품 제목을 입력하세요"}
             aria-label="기억에 남는 작품 제목"
             role="combobox"
             aria-expanded={open && query.trim().length >= SEARCH_MIN_LENGTH && (candidates.length > 0 || !searching)}
             aria-controls={listId}
             aria-autocomplete="list"
             autoComplete="off"
-            className="h-11 w-full rounded-md border border-white/[0.12] bg-white/[0.02] px-3.5 text-[13px] text-[#eceef4] placeholder:text-[#9ca3b5] focus:border-[#f0abfc]/60 focus:outline-none focus:ring-2 focus:ring-[#f0abfc]/25"
+            className={
+              taste
+                ? "h-11 w-full rounded-md border border-white/[0.12] bg-black/40 pl-10 pr-3.5 text-[13px] text-[#eceef4] placeholder:text-[#777580] focus:border-[#b99aff]/60 focus:outline-none focus:ring-2 focus:ring-[#b99aff]/25"
+                : "h-11 w-full rounded-md border border-white/[0.12] bg-white/[0.02] px-3.5 text-[13px] text-[#eceef4] placeholder:text-[#9ca3b5] focus:border-[#f0abfc]/60 focus:outline-none focus:ring-2 focus:ring-[#f0abfc]/25"
+            }
           />
+          {taste && <Search className="pointer-events-none absolute left-3.5 top-3.5 h-4 w-4 text-[#b3b1bc]" aria-hidden />}
           {open && query.trim().length >= SEARCH_MIN_LENGTH && (candidates.length > 0 || !searching) && (
             <ul id={listId} role="listbox" className="absolute inset-x-0 top-full z-20 mt-1.5 max-h-72 overflow-y-auto rounded-md border border-white/[0.12] bg-[#11141c] py-1 shadow-2xl shadow-black/60">
               {candidates.length === 0 ? (
@@ -254,9 +261,42 @@ export function MemorableWorks({ answers, setAnswers, hideHeading = false }: { a
             </ul>
           )}
         </div>
-        <button type="button" onClick={addFromInput} className="h-11 w-[88px] shrink-0 rounded-md bg-[#f0abfc] text-sm font-bold text-[#241229] transition hover:bg-[#f5c2fd] sm:w-28">추가</button>
+        {taste ? (
+          <button type="button" onClick={addFromInput} className="flex h-11 shrink-0 items-center gap-1.5 rounded-md border border-[#b99aff]/50 bg-[#b99aff]/[0.06] px-4 text-sm font-bold text-[#b99aff] transition hover:bg-[#b99aff]/15">
+            <Plus className="h-4 w-4" aria-hidden />작품 추가
+          </button>
+        ) : (
+          <button type="button" onClick={addFromInput} className="h-11 w-[88px] shrink-0 rounded-md bg-[#f0abfc] text-sm font-bold text-[#241229] transition hover:bg-[#f5c2fd] sm:w-28">추가</button>
+        )}
       </div>
-      {message && <p role="status" className="text-xs text-[#f0abfc]">{message}</p>}
+      {message && <p role="status" className={`text-xs ${taste ? "text-[#b99aff]" : "text-[#f0abfc]"}`}>{message}</p>}
+      {taste ? (
+        // 8-1 취향 수정 (Figma 220:6418·220:6421) — "등록한 작품 N" + 카드 2열 (휴대폰 1열)
+        <div className="flex flex-col gap-3 pt-1">
+          <p className="text-[13px] font-bold text-[#eceef4]">등록한 작품 <span className="ml-1 text-[#b99aff]">{watched.length}</span></p>
+          {watched.length > 0 && (
+            <ul className="grid gap-3 md:grid-cols-2">
+              {watched.map((w) => (
+                <li key={w.id} className="flex items-center gap-3.5 rounded-lg border border-white/[0.08] bg-white/[0.03] p-3">
+                  {w.poster_url ? (
+                    <img src={w.poster_url} alt="" className="h-[66px] w-[46px] shrink-0 rounded object-cover" loading="lazy" />
+                  ) : (
+                    <span className="flex h-[66px] w-[46px] shrink-0 items-center justify-center rounded bg-white/[0.06] text-[#777580]"><Film className="h-4 w-4" aria-hidden /></span>
+                  )}
+                  <div className="flex min-w-0 flex-1 flex-col gap-[5px]">
+                    <p className="truncate text-sm font-bold text-[#eceef4]">{w.title}</p>
+                    <p className="truncate text-[11px] text-[#9ca3b5]">{w.meta}</p>
+                    {w.platform && <span><PlatformTag code={w.platform as PlatformCode} /></span>}
+                  </div>
+                  <button type="button" aria-label={`${w.title} 삭제`} onClick={() => setWatched(watched.filter((x) => x.id !== w.id))} className="flex h-[30px] shrink-0 items-center gap-1 rounded-md px-2 text-xs text-[#b3b1bc] transition hover:bg-white/10 hover:text-white">
+                    <X className="h-3 w-3" strokeWidth={3} aria-hidden />삭제
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ) : (
       <div className="flex flex-col gap-3 rounded-md border border-white/[0.12] bg-white/[0.02] p-4">
         <div className="flex items-baseline gap-2">
           <p className="text-[13px] font-bold text-[#eceef4]">저장된 작품</p>
@@ -280,6 +320,7 @@ export function MemorableWorks({ answers, setAnswers, hideHeading = false }: { a
         )}
         <p className="text-[11px] text-[#9ca3b5]">기억에 남는 작품이 없다면 입력하지 않아도 돼요.</p>
       </div>
+      )}
     </section>
   );
 }
