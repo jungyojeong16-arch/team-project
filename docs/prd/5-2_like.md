@@ -2,7 +2,7 @@
 
 | 항목 | 내용 |
 |---|---|
-| 상태 | 🟡 12/1 — API·하트 버튼(홈·랭킹 카드·상세 팝업)·좋아요 표시한 작품 화면·목록 편집 ✅ (테스트·브라우저) · 상단 프로필 메뉴 좋아요 개수 ✅ 12/1 / FR5 프로필의 최근 좋아요 4개는 8-1 프로필 화면(정재준) ⬜ · 화면 검수 ⬜ |
+| 상태 | 🟡 12/1 — API·하트 버튼(홈·랭킹 카드·상세 팝업)·좋아요 표시한 작품 화면·목록 편집 ✅ (테스트·브라우저) · 상단 프로필 메뉴 좋아요 개수 ✅ 12/1 / FR5 프로필의 최근 좋아요 4개 ✅ 12/1 (홍준화 8-1 프로필 화면 `8be13b5`) · 화면 검수 ⬜ |
 | Figma | [좋아요 표시한 작품](https://www.figma.com/design/MCj90ViECjscPBHzbGNyqq?node-id=220-2521), 프로필의 "최근 좋아요 표시한 작품"([프로필 정보](https://www.figma.com/design/MCj90ViECjscPBHzbGNyqq?node-id=130-846)) |
 | 코드 | `backend/core/likes.py`, `views.py`(content_like·my_likes·my_like_ids·my_likes_bulk_delete), `app/_lib/likes.ts`, `app/_components/like-button.tsx`, `app/me/likes/page.tsx`, `app/me/me-ui.tsx` |
 | 테이블 | `content_like`(member, content, liked_at) |

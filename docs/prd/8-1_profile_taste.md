@@ -2,7 +2,7 @@
 
 | 항목 | 내용 |
 |---|---|
-| 상태 | 🟡 일부 완료 — 프로필에 닉네임·이메일·설문 결과 표시 ✅(11/10), 취향 수정 화면(Step 3, FR8~FR10) ✅(11/24, 기억에 남는 작품 카드 모양·D8 남음), **프로필 요약 API(Step 1) ✅**(11/30 — `GET /me/profile-summary/` 좋아요·평점 수·평균, 최근 평점 3개, 장르 비율, 주로 찾는 시청 상황, 또래 비교, 가입일 / 최근 좋아요·취향 키워드·FR6·D8 제외), **프로필 화면(Step 2) ✅**(12/1 홍준화가 이어서 — Figma 130:846, 한 줄 소개 D8 = 직업 문장, 취향 키워드·문장, FR6 세대별 평점 미리보기 추가 · [프로필 수정](닉네임 변경)은 이번 범위에서 뺌 · 12/6 정재준 Step 2 와 겹침 → 홍준화 버전 사용, 정재준 단계별 기록은 Step 2 아래·prompts 기록 5) |
+| 상태 | 🟡 일부 완료 — 프로필에 닉네임·이메일·설문 결과 표시 ✅(11/10), 취향 수정 화면(Step 3, FR8~FR10) ✅(11/24, 기억에 남는 작품 카드 모양·D8 남음), **프로필 요약 API(Step 1) ✅**(11/30 — `GET /me/profile-summary/` 좋아요·평점 수·평균, 최근 평점 3개, 장르 비율, 주로 찾는 시청 상황, 또래 비교, 가입일 / 최근 좋아요·취향 키워드·FR6·D8 제외), **프로필 화면(Step 2) ✅**(12/1 홍준화가 이어서 — Figma 130:846, 한 줄 소개 D8 = 직업 문장, 취향 키워드·문장, FR6 세대별 평점 미리보기 추가 · [프로필 수정](닉네임 변경)은 이번 범위에서 뺌 · 12/6 정재준 Step 2 와 겹침 → 홍준화 버전 사용, 정재준 단계별 기록은 Step 2 아래·prompts 기록 5) · **완료 기준 '비선호 공포 → 추천에서 사라짐' ✅ 12/6** (남은 것: 취향 수정 기억에 남는 작품 카드 모양·화면 검수) |
 | Figma | [프로필 정보](https://www.figma.com/design/MCj90ViECjscPBHzbGNyqq?node-id=130-846) · [취향 수정](https://www.figma.com/design/MCj90ViECjscPBHzbGNyqq?node-id=220-5925) |
 | 코드 | `app/profile/page.tsx`(Step 2 화면), `app/_lib/profile.ts`(fetchProfileSummary), `app/_components/profile-header.tsx`(active="profile" 모양), `views.py`(me, save_survey, profile_summary), `backend/core/profile.py`(intro·taste_words·generation_preview), `app/me/taste/page.tsx`, `app/_components/survey-questions.tsx` |
 | 테이블 | `member`, `genre_preference`, `watch_history`, `rating`, `content_like`, `recommendation` |
@@ -61,7 +61,7 @@
 - [x] 프로필 숫자(좋아요 수·평점 수·평균)가 HeidiSQL에서 센 값과 같다 (11/30 평점 수·평균·또래 비교 확인 — 좋아요 수는 5-2 후 다시 확인)
 - [x] 로맨스 작품 3개에 좋아요 → 장르 비율에서 로맨스가 올라간다 (테스트 `test_genre_ratio_from_likes_and_high_ratings` — 좋아요·4점 이상 작품의 장르로 비율·취향 문장·키워드가 바뀜)
 - [x] 취향 수정 화면에 기존 설문 값이 채워져 있다 (11/24 정재준 PC — 기억에 남는 작품은 작품 데이터 수집 후 다시 확인)
-- [ ] 비선호에 공포 추가 후 저장 → 맞춤 추천에서 공포 작품이 사라진다
+- [x] 비선호에 공포 추가 후 저장 → 맞춤 추천에서 공포 작품이 사라진다 (12/6 정재준 PC — 취향 수정에서 비선호 공포 추가·저장 → 맞춤 추천에 공포 작품 없음)
 - [ ] 화면이 Figma 130:846, 220:5925 와 같다 — **130:846 프로필 ✅ 12/1** (홍준화 PC 1440px·375px: 머리·숫자·탭, 최근 좋아요 4개, 최근 평점 3개, 시청 취향, 또래 비교 + 세대별 카드. 다른 점: [프로필 수정] 버튼 뺌, 콘셉트 이미지·샘플 문구 지움, 평점 줄의 [⋯] 메뉴는 [평점 전체보기]에서) / 220:5925 취향 수정은 기억에 남는 작품 카드 모양 남음(정재준) · 정재준 버전 비교 기록(12/1, 다른 점 5가지)은 Step 2 범위에 '정재준 버전 기준'으로 남김
 
 ## 7. 범위 밖
