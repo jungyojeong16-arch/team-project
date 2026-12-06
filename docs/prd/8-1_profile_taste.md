@@ -2,7 +2,7 @@
 
 | 항목 | 내용 |
 |---|---|
-| 상태 | 🟡 일부 완료 — 프로필에 닉네임·이메일·설문 결과 표시 ✅(11/10), 취향 수정 화면(Step 3, FR8~FR10) ✅(11/24, 기억에 남는 작품 카드 모양·D8 남음), **프로필 요약 API(Step 1) ✅**(11/30 — `GET /me/profile-summary/` 좋아요·평점 수·평균, 최근 평점 3개, 장르 비율, 주로 찾는 시청 상황, 또래 비교, 가입일 / 최근 좋아요·취향 키워드·FR6·D8 제외), **프로필 화면(Step 2) ✅**(12/1 홍준화가 이어서 — Figma 130:846, 한 줄 소개 D8 = 직업 문장, 취향 키워드·문장, FR6 세대별 평점 미리보기 추가 · [프로필 수정](닉네임 변경)은 이번 범위에서 뺌 · 12/6 정재준 Step 2 와 겹침 → 홍준화 버전 사용, 정재준 단계별 기록은 Step 2 아래·prompts 기록 5) · **완료 기준 '비선호 공포 → 추천에서 사라짐' ✅ 12/6** (남은 것: 취향 수정 기억에 남는 작품 카드 모양·화면 검수) |
+| 상태 | 🟡 일부 완료 — 프로필에 닉네임·이메일·설문 결과 표시 ✅(11/10), 취향 수정 화면(Step 3, FR8~FR10) ✅(11/24, 기억에 남는 작품 카드 모양·D8 남음), **프로필 요약 API(Step 1) ✅**(11/30 — `GET /me/profile-summary/` 좋아요·평점 수·평균, 최근 평점 3개, 장르 비율, 주로 찾는 시청 상황, 또래 비교, 가입일 / 최근 좋아요·취향 키워드·FR6·D8 제외), **프로필 화면(Step 2) ✅**(12/1 홍준화가 이어서 — Figma 130:846, 한 줄 소개 D8 = 직업 문장, 취향 키워드·문장, FR6 세대별 평점 미리보기 추가 · [프로필 수정](닉네임 변경)은 이번 범위에서 뺌 · 12/6 정재준 Step 2 와 겹침 → 홍준화 버전 사용, 정재준 단계별 기록은 Step 2 아래·prompts 기록 5) · **완료 기준 '비선호 공포 → 추천에서 사라짐' ✅ 12/6** · **취향 수정 기억에 남는 작품 칸 Figma 모양(Step 4) 🟡 12/6 — 1~3단계 코드 완료, 정재준 브라우저 확인 대기** (남은 것: Step 4 확인·화면 검수) |
 | Figma | [프로필 정보](https://www.figma.com/design/MCj90ViECjscPBHzbGNyqq?node-id=130-846) · [취향 수정](https://www.figma.com/design/MCj90ViECjscPBHzbGNyqq?node-id=220-5925) |
 | 코드 | `app/profile/page.tsx`(Step 2 화면), `app/_lib/profile.ts`(fetchProfileSummary), `app/_components/profile-header.tsx`(active="profile" 모양), `views.py`(me, save_survey, profile_summary), `backend/core/profile.py`(intro·taste_words·generation_preview), `app/me/taste/page.tsx`, `app/_components/survey-questions.tsx` |
 | 테이블 | `member`, `genre_preference`, `watch_history`, `rating`, `content_like`, `recommendation` |
@@ -295,6 +295,8 @@ Figma 노드 220:5925 "취향 수정" 을 app/me/taste/page.tsx 로 만들어 �
 
 ### Step 4 — 취향 수정 '기억에 남는 작품' 칸을 Figma 220:5925 모양으로
 #### Step 4 범위 (12/6 정재준 정리)
+> 진행: 1단계 `4e942e7` · 2단계 `18f5811` · 3단계(기록과 같은 커밋). **확인은 3단계 뒤 한 번에 함** (정재준 요청 — 시간이 부족해 단계마다 멈추지 않고 1·2·3단계를 이어서 커밋, 브라우저 확인 전) — 아래 직접 확인 칸은 확인 뒤 체크
+
 `/me/taste` 의 '기억에 남는 작품' 칸만 Figma 220:5925 "Memorable works"(220:6405) 모양으로 바꾼다. **저장 API·models.py·백엔드는 바꾸지 않는다.**
 
 | 영역 (Figma 220:6405) | 지금 | 바꿀 모양 |

@@ -216,7 +216,7 @@ export function MemorableWorks({ answers, setAnswers, hideHeading = false }: { a
           </SurveyGuidance>
         </>
       )}
-      <div className="flex gap-3">
+      <div className={`flex ${taste ? "gap-2 sm:gap-2.5" : "gap-3"}`}>
         <div className="relative min-w-0 flex-1">
           <input
             value={query}
@@ -274,10 +274,12 @@ export function MemorableWorks({ answers, setAnswers, hideHeading = false }: { a
         // 8-1 취향 수정 (Figma 220:6418·220:6421) — "등록한 작품 N" + 카드 2열 (휴대폰 1열)
         <div className="flex flex-col gap-3 pt-1">
           <p className="text-[13px] font-bold text-[#eceef4]">등록한 작품 <span className="ml-1 text-[#b99aff]">{watched.length}</span></p>
-          {watched.length > 0 && (
+          {watched.length === 0 ? (
+            <p className="rounded-lg border border-dashed border-white/[0.1] px-4 py-5 text-center text-xs text-[#9ca3b5]">아직 등록한 작품이 없어요.</p>
+          ) : (
             <ul className="grid gap-3 md:grid-cols-2">
               {watched.map((w) => (
-                <li key={w.id} className="flex items-center gap-3.5 rounded-lg border border-white/[0.08] bg-white/[0.03] p-3">
+                <li key={w.id} className="flex min-w-0 items-center gap-3 rounded-lg border border-white/[0.08] bg-white/[0.03] p-3 sm:gap-3.5">
                   {w.poster_url ? (
                     <img src={w.poster_url} alt="" className="h-[66px] w-[46px] shrink-0 rounded object-cover" loading="lazy" />
                   ) : (
@@ -295,6 +297,7 @@ export function MemorableWorks({ answers, setAnswers, hideHeading = false }: { a
               ))}
             </ul>
           )}
+          <p className="break-keep text-xs text-[#9ca3b5]">등록한 작품은 취향 추천에 참고해요. 기억에 남는 작품이 없다면 비워두어도 괜찮아요.</p>
         </div>
       ) : (
       <div className="flex flex-col gap-3 rounded-md border border-white/[0.12] bg-white/[0.02] p-4">
